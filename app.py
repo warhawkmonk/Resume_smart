@@ -16,7 +16,7 @@ st.set_page_config(
 def init_state() -> None:
     """Initialize shared session state once per user session."""
     if "resume" not in st.session_state:
-        st.session_state.resume = get_presets()["Software engineer"]
+        st.session_state.resume = get_presets()["Dummy profile"]
     if "cover_letter" not in st.session_state:
         st.session_state.cover_letter = default_cover_letter(st.session_state.resume)
     st.session_state.setdefault("doc_version", 0)

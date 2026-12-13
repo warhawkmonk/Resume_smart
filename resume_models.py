@@ -658,8 +658,136 @@ def data_analyst_preset() -> dict[str, Any]:
     }
 
 
+def dummy_profile_preset() -> dict[str, Any]:
+    return {
+        "basics": {
+            "full_name": "John Doe",
+            "headline": "Sample Title — Senior Engineer (Dummy Profile)",
+            "email": "john.doe@example.com",
+            "phone": "+1 (000) 555-0100",
+            "location": "City, Country",
+            "website": "example.dev",
+            "linkedin": "linkedin.com/in/sample-profile",
+            "github": "github.com/sample-user",
+            "summary": (
+                "Dummy profile summary: Replace this paragraph with 2–3 sentences highlighting "
+                "your years of experience, core technical or domain strengths, and a headline "
+                "measurable achievement (e.g., cutting latency by 45% across 100k+ users)."
+            ),
+            "photo_base64": "",
+        },
+        "experience": [
+            {
+                "id": new_id(),
+                "role": "Senior Role Title (Sample)",
+                "company": "Example Corp",
+                "location": "City, Country",
+                "start_date": "01/2023",
+                "end_date": "Present",
+                "current": True,
+                "bullets": [
+                    "Dummy achievement: Delivered a sample platform migration that reduced processing time by 45% across 100k active users.",
+                    "Built automated testing and deployment pipelines, lowering release errors by 35% and saving 10+ hours weekly.",
+                    "Mentored 4 team members through architecture reviews, documentation, and iterative delivery.",
+                ],
+            },
+            {
+                "id": new_id(),
+                "role": "Previous Role Title (Sample)",
+                "company": "Demo Tech Inc.",
+                "location": "City, Country",
+                "start_date": "06/2020",
+                "end_date": "12/2022",
+                "current": False,
+                "bullets": [
+                    "Engineered sample backend services handling 15k requests/sec with 99.9% uptime.",
+                    "Collaborated with product and design teams to launch 3 customer-facing features ahead of schedule.",
+                ],
+            },
+        ],
+        "education": [
+            {
+                "id": new_id(),
+                "degree": "B.S. in Sample Field (e.g., Computer Science)",
+                "school": "Example University",
+                "location": "City, Country",
+                "start_date": "2016",
+                "end_date": "2020",
+                "gpa": "3.8 / 4.0",
+                "highlights": "Sample Honors / Relevant Coursework",
+            }
+        ],
+        "projects": [
+            {
+                "id": new_id(),
+                "name": "Sample Project Name",
+                "stack": "Python, SQL, Cloud",
+                "link": "github.com/sample-user/project",
+                "date": "2024",
+                "bullets": [
+                    "Dummy project highlight: Built an example tool processing 50k+ records in under 200ms.",
+                ],
+            }
+        ],
+        "skills": [
+            {"id": new_id(), "category": "Core Skills (Sample)", "items": "Python, SQL, TypeScript, REST APIs, Git", "level": 5},
+            {"id": new_id(), "category": "Tools & Platforms", "items": "Docker, Cloud, CI/CD, Linux, Analytics", "level": 4},
+        ],
+        "achievements": [
+            {
+                "id": new_id(),
+                "title": "Sample Achievement (+45%)",
+                "detail": "Placeholder metric showing measurable impact in a recent project.",
+            },
+        ],
+        "languages": [
+            {"id": new_id(), "language": "English", "level": "Native / Bilingual"},
+            {"id": new_id(), "language": "Second Language", "level": "Professional Working"},
+        ],
+        "certifications": [
+            {
+                "id": new_id(),
+                "name": "Sample Certification Name",
+                "issuer": "Issuing Organization",
+                "date": "2024",
+            }
+        ],
+        "volunteering": [
+            {
+                "id": new_id(),
+                "role": "Sample Volunteer Role",
+                "organization": "Community Org",
+                "start_date": "2022",
+                "end_date": "Present",
+                "description": "Placeholder description for mentoring or community contributions.",
+            }
+        ],
+        "publications": [],
+        "interests": "Sample interest 1, Sample interest 2, Open source",
+        "custom_sections": [],
+        "settings": {
+            "template": "Modern",
+            "accent_color": "#EAB308",
+            "secondary_color": "#09090B",
+            "font_family": "Ubuntu",
+            "font_scale": "Standard",
+            "page_size": "A4",
+            "layout_mode": "Two-column",
+            "sidebar_ratio": "Balanced (38%)",
+            "page_margins": "Normal",
+            "line_spacing": "Normal",
+            "skill_style": "Pills",
+            "show_photo": True,
+            "show_page_numbers": False,
+            "hidden_sections": [],
+            "section_order": list(DEFAULT_SECTION_ORDER),
+        },
+    }
+
+
 def get_presets() -> dict[str, dict[str, Any]]:
     return {
+        "Dummy profile": dummy_profile_preset(),
         "Software engineer": software_engineer_preset(),
         "Product designer": product_designer_preset(),
         "Data analyst": data_analyst_preset(),
@@ -668,7 +796,30 @@ def get_presets() -> dict[str, dict[str, Any]]:
 
 
 def default_cover_letter(resume: dict[str, Any] | None = None) -> dict[str, Any]:
-    name = (resume or {}).get("basics", {}).get("full_name", "") or "Aarav Sharma"
+    name = (resume or {}).get("basics", {}).get("full_name", "") or "John Doe"
+    if name == "John Doe":
+        return {
+            "recipient_name": "Hiring Manager",
+            "recipient_title": "Hiring Team",
+            "company": "Example Corp",
+            "company_address": "City, Country",
+            "date": date.today().strftime("%B %d, %Y"),
+            "subject": "Application for Sample Role Title",
+            "salutation": "Dear Hiring Manager,",
+            "opening": (
+                "Dummy cover letter opening: Replace this with the target role at Example Corp and "
+                "1–2 sentences summarizing your relevant years of experience and core strengths."
+            ),
+            "body": (
+                "At Example Corp, I delivered a sample platform migration that reduced processing time "
+                "by 45% across 100k active users and built automated CI/CD pipelines that cut release errors by 35%.\n\n"
+                "Replace this paragraph with another concrete example showing how your background aligns with "
+                "the team's priorities and goals."
+            ),
+            "closing": "Thank you for your time and consideration. I look forward to speaking with you.",
+            "sign_off": "Sincerely,",
+            "signature_name": name,
+        }
     return {
         "recipient_name": "Hiring Manager",
         "recipient_title": "Engineering Leadership",

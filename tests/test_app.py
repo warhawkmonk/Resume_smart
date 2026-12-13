@@ -297,6 +297,7 @@ class TestDirectCanvasNovoresumeApp(unittest.TestCase):
     def test_canvas_drawers_toolbar_and_cover_letter(self) -> None:
         at = AppTest.from_file(APP_PATH, default_timeout=20).run()
         self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["resume"]["basics"]["full_name"], "John Doe")
 
         # Open Basics drawer via quick section button & edit name
         at.button(key="quick_sec_Basics").click().run()

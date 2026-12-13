@@ -325,7 +325,7 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
             active_basics["full_name"] = st.text_input(
                 "Full name",
                 value=active_basics.get("full_name", ""),
-                placeholder="e.g. Aarav Sharma",
+                placeholder="e.g. John Doe",
                 key=f"v{ver}_basics_name",
             )
             active_basics["email"] = st.text_input(
