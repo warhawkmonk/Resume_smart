@@ -1,0 +1,53 @@
+# Novoresume Studio — Yellow & Black Theme
+
+[theme]
+base = "dark"
+showWidgetBorder = true
+showSidebarBorder = false
+baseRadius = "8px"
+buttonRadius = "8px"
+font = "'Ubuntu':https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap"
+headingFont = "'Ubuntu':https://fonts.googleapis.com/css2?family=Ubuntu:wght@500;700&display=swap"
+codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"
+codeFontSize = "0.875rem"
+baseFontSize = 14
+baseFontWeight = 400
+headingFontSizes = ["30px", "22px", "18px", "15px", "14px", "13px"]
+headingFontWeights = [700, 700, 600, 600, 600, 600]
+linkUnderline = false
+paddingTop = "0.75rem"
+paddingBottom = "2rem"
+
+primaryColor = "#FACC15"
+backgroundColor = "#09090B"
+secondaryBackgroundColor = "#141418"
+codeBackgroundColor = "#18181B"
+textColor = "#FAFAFA"
+linkColor = "#FACC15"
+borderColor = "#3A3216"
+codeTextColor = "#FDE047"
+grayColor = "#A1A1AA"
+blueColor = "#60A5FA"
+greenColor = "#4ADE80"
+redColor = "#F87171"
+yellowColor = "#FACC15"
+orangeColor = "#FB923C"
+violetColor = "#A78BFA"
+chartCategoricalColors = ["#FACC15", "#F59E0B", "#EAB308", "#FDE047", "#A16207", "#71717A"]
+dataframeBorderColor = "#3A3216"
+dataframeHeaderBackgroundColor = "#18181B"
+dataframeHeaderTextColor = "#FACC15"
+
+[theme.sidebar]
+paddingTop = "1rem"
+paddingBottom = "1.5rem"
+backgroundColor = "#050507"
+secondaryBackgroundColor = "#141418"
+codeBackgroundColor = "#18181B"
+textColor = "#FAFAFA"
+codeTextColor = "#FDE047"
+borderColor = "#3A3216"
+primaryColor = "#FACC15"
+linkColor = "#FACC15"
+dataframeHeaderBackgroundColor = "#18181B"
+dataframeBorderColor = "#3A3216"
