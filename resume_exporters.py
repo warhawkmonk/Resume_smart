@@ -92,8 +92,16 @@ _UNICODE_TO_LATIN1 = str.maketrans(
         "\u201c": '"',
         "\u201d": '"',
         "\u2022": "-",
+        "\u25aa": "-",
+        "\u2023": "-",
+        "\u25e6": "-",
+        "\u25cf": "-",
+        "\u2192": "->",
+        "\u2212": "-",
         "\u2026": "...",
         "\u00a0": " ",
+        "\u202f": " ",
+        "\u200b": "",
     }
 )
 
@@ -272,7 +280,7 @@ def _rich_pdf_segments(text: str, txt_fn: Any) -> list[tuple[str, str]]:
                 segments.append((cleaned, href))
         else:
             for chunk in re.findall(r"\S+|\s+", disp):
-                cleaned = txt_fn(chunk) if not chunk.isspace() else chunk
+                cleaned = " " if chunk.isspace() else txt_fn(chunk)
                 if cleaned:
                     segments.append((cleaned, ""))
     return segments
@@ -1780,6 +1788,9 @@ def _find_ttf_font_pair(font_family: str) -> tuple[Path, Path] | None:
         candidates = [
             (Path("C:/Windows/Fonts/georgia.ttf"), Path("C:/Windows/Fonts/georgiab.ttf")),
             (Path("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"), Path("/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf")),
+            (Path("/usr/share/fonts/TTF/DejaVuSerif.ttf"), Path("/usr/share/fonts/TTF/DejaVuSerif-Bold.ttf")),
+            (Path("/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf"), Path("/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf")),
+            (Path("/usr/share/fonts/truetype/noto/NotoSerif-Regular.ttf"), Path("/usr/share/fonts/truetype/noto/NotoSerif-Bold.ttf")),
         ]
     else:
         candidates = [
@@ -1787,6 +1798,9 @@ def _find_ttf_font_pair(font_family: str) -> tuple[Path, Path] | None:
             (Path("C:/Windows/Fonts/arial.ttf"), Path("C:/Windows/Fonts/arialbd.ttf")),
             (Path("C:/Windows/Fonts/segoeui.ttf"), Path("C:/Windows/Fonts/segoeuib.ttf")),
             (Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"), Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")),
+            (Path("/usr/share/fonts/TTF/DejaVuSans.ttf"), Path("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf")),
+            (Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"), Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf")),
+            (Path("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"), Path("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf")),
         ]
     for reg, bold in candidates:
         if reg.is_file() and bold.is_file():
@@ -2020,7 +2034,7 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
                     pdf.set_x(x_left)
                     pdf.set_font(font_name, "", round(8.8 * font_scale, 1))
                     pdf.set_text_color(*muted_color)
-                    pdf.multi_cell(col_w, 4.0, " — ".join(p for p in (company, loc) if p))
+                    pdf.multi_cell(col_w, 4.0, txt((" — " if unicode_ok else " - ").join(p for p in (company, loc) if p)))
                 bullet_glyph = "•" if unicode_ok else "-"
                 pdf.set_font(font_name, "", round(8.8 * font_scale, 1))
                 pdf.set_text_color(*ink_color)
@@ -2119,7 +2133,7 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
                     pdf.multi_cell(col_w, 4.0, ", ".join(p for p in (school, loc) if p))
                 gpa = txt(ed.get("gpa"))
                 hi = txt(ed.get("highlights"))
-                extra = " · ".join(p for p in (f"GPA: {gpa}" if gpa else "", hi) if p)
+                extra = txt((" · " if unicode_ok else " | ").join(p for p in (f"GPA: {gpa}" if gpa else "", hi) if p))
                 if extra:
                     pdf.set_x(x_left)
                     pdf.set_font(font_name, "", round(8.4 * font_scale, 1))

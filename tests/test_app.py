@@ -647,6 +647,43 @@ class TestDirectCanvasNovoresumeApp(unittest.TestCase):
         with patch.dict(os.environ, {"NVIDIA_API_KEY_ENC": enc1}, clear=True):
             self.assertEqual(resolve_nvidia_api_key(), fake_key)
 
+    def test_pdf_export_succeeds_without_system_ttf_fonts_on_linux(self) -> None:
+        from resume_models import TEMPLATES, clone_resume, default_cover_letter
+
+        base_resume = clone_resume(get_presets()["Software engineer"])
+        base_resume["basics"]["summary"] = "Built platforms — scaling 10× faster… “zero” downtime → 99.99%\u202fSLA"
+        base_resume["experience"][0]["company"] = "CloudScale — Platform"
+        base_resume["experience"][0]["bullets"].append(
+            "Reduced latency [Benchmarks](https://example.com/bench) — 40% faster • automated CI"
+        )
+        base_resume["custom_sections"] = [
+            {
+                "id": "cs_linux",
+                "title": "Talks — Keynotes",
+                "placement": "Main",
+                "items": [
+                    {
+                        "id": "csi_1",
+                        "heading": "PyCon — Scaling AI",
+                        "subheading": "Main Track • 2025",
+                        "date": "2025",
+                        "description": "Slides at [Talk Link](https://example.com/talk) — live demo",
+                    }
+                ],
+            }
+        ]
+        cover = default_cover_letter(base_resume)
+        cover["body"] = "Led AI — platform migrations… “high” reliability → zero regressions."
+
+        with patch("resume_exporters._find_ttf_font_pair", return_value=None):
+            for tpl in TEMPLATES:
+                doc = clone_resume(base_resume)
+                doc["settings"]["template"] = tpl
+                pdf_bytes = render_resume_pdf(doc)
+                self.assertTrue(pdf_bytes.startswith(b"%PDF"), f"Failed PDF fallback for {tpl}")
+            cl_pdf = render_cover_letter_pdf(base_resume, cover)
+            self.assertTrue(cl_pdf.startswith(b"%PDF"))
+
 
 if __name__ == "__main__":
     unittest.main()
