@@ -65,6 +65,24 @@ FONT_FAMILIES: list[str] = ["Ubuntu", "Inter", "Roboto", "Lato", "Merriweather",
 FONT_SCALES: list[str] = ["Compact", "Standard", "Comfortable"]
 PAGE_SIZES: list[str] = ["A4", "Letter"]
 LAYOUT_MODES: list[str] = ["Two-column", "Single-column"]
+PAGE_VIEW_MODES: list[str] = ["Stacked", "Side-by-side"]
+FLOW_ORIENTATIONS: list[str] = ["Vertical", "Horizontal"]
+GRID_CAPABLE_SECTIONS: tuple[str, ...] = (
+    "Skills",
+    "Projects",
+    "Education",
+    "Achievements",
+    "Languages",
+    "Certifications",
+    "Volunteering",
+    "Publications",
+)
+COMPACT_GRID_SECTIONS: tuple[str, ...] = (
+    "Skills",
+    "Achievements",
+    "Languages",
+    "Certifications",
+)
 SIDEBAR_RATIOS: list[str] = ["Compact (32%)", "Balanced (38%)", "Wide (42%)"]
 PAGE_MARGINS: list[str] = ["Narrow", "Normal", "Wide"]
 LINE_SPACINGS: list[str] = ["Tight", "Normal", "Relaxed"]
@@ -233,6 +251,7 @@ def create_empty_custom_section(title: str = "Custom section") -> dict[str, Any]
         "id": new_id(),
         "title": title,
         "placement": "Main",
+        "layout": "Vertical",
         "items": [
             {
                 "id": new_id(),
@@ -293,7 +312,10 @@ def blank_resume() -> dict[str, Any]:
             "line_spacing": "Normal",
             "skill_style": "Pills",
             "show_photo": True,
+            "show_dates": True,
             "show_page_numbers": False,
+            "page_view": "Stacked",
+            "section_layouts": {},
             "hidden_sections": [],
             "section_order": list(DEFAULT_SECTION_ORDER),
         },
@@ -1038,6 +1060,7 @@ def normalize_resume(raw: Any) -> dict[str, Any]:
                     "id": str(sec.get("id") or new_id()),
                     "title": str(sec.get("title") or "Custom section"),
                     "placement": "Side" if sec.get("placement") == "Side" else "Main",
+                    "layout": "Horizontal" if sec.get("layout") == "Horizontal" else "Vertical",
                     "items": [
                         {
                             "id": str(it.get("id") or new_id()),
@@ -1070,6 +1093,7 @@ def normalize_resume(raw: Any) -> dict[str, Any]:
             ("font_scale", FONT_SCALES),
             ("page_size", PAGE_SIZES),
             ("layout_mode", LAYOUT_MODES),
+            ("page_view", PAGE_VIEW_MODES),
             ("sidebar_ratio", SIDEBAR_RATIOS),
             ("page_margins", PAGE_MARGINS),
             ("line_spacing", LINE_SPACINGS),
@@ -1077,8 +1101,17 @@ def normalize_resume(raw: Any) -> dict[str, Any]:
         ):
             if raw_settings.get(key) in valid:
                 base["settings"][key] = raw_settings[key]
+        raw_sec_layouts = raw_settings.get("section_layouts")
+        if isinstance(raw_sec_layouts, dict):
+            base["settings"]["section_layouts"] = {
+                str(k): "Horizontal"
+                for k, val in raw_sec_layouts.items()
+                if k in GRID_CAPABLE_SECTIONS and val == "Horizontal"
+            }
         if "show_photo" in raw_settings:
             base["settings"]["show_photo"] = bool(raw_settings["show_photo"])
+        if "show_dates" in raw_settings:
+            base["settings"]["show_dates"] = bool(raw_settings["show_dates"])
         if "show_page_numbers" in raw_settings:
             base["settings"]["show_page_numbers"] = bool(raw_settings["show_page_numbers"])
         hidden = raw_settings.get("hidden_sections")

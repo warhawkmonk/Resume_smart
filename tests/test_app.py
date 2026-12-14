@@ -29,9 +29,11 @@ from resume_exporters import (
 )
 from resume_models import (
     ACCENT_PRESETS,
+    GRID_CAPABLE_SECTIONS,
     LAYOUT_MODES,
     LINE_SPACINGS,
     PAGE_MARGINS,
+    PAGE_VIEW_MODES,
     SIDEBAR_RATIOS,
     SKILL_STYLES,
     TEMPLATES,
@@ -684,6 +686,251 @@ class TestDirectCanvasNovoresumeApp(unittest.TestCase):
                 self.assertTrue(pdf_bytes.startswith(b"%PDF"), f"Failed PDF fallback for {tpl}")
             cl_pdf = render_cover_letter_pdf(base_resume, cover)
             self.assertTrue(cl_pdf.startswith(b"%PDF"))
+
+    def test_horizontal_section_layouts_and_side_by_side_page_view(self) -> None:
+        sample = clone_resume(get_presets()["Software engineer"])
+        sample["settings"]["layout_mode"] = "Single-column"
+        sample["settings"]["page_view"] = "Side-by-side"
+        sample["settings"]["section_layouts"] = {sec: "Horizontal" for sec in GRID_CAPABLE_SECTIONS}
+        sample["certifications"] = [
+            {"id": "c1", "name": "[Azure Fundamentals](https://example.com/az900)", "issuer": "Microsoft", "date": "2024"},
+            {"id": "c2", "name": "Python (Intermediate)", "issuer": "HackerRank", "date": "2024"},
+            {"id": "c3", "name": "SQL (Intermediate)", "issuer": "HackerRank", "date": "2024"},
+        ]
+        sample["volunteering"] = [
+            {"id": "v1", "role": "Mentor", "organization": "OSS Club", "start_date": "2023", "end_date": "2024", "description": "Coached 15 students."},
+            {"id": "v2", "role": "Speaker", "organization": "PyMeetup", "start_date": "2024", "end_date": "2024", "description": "Gave talks on FastAPI."},
+        ]
+        sample["publications"] = [
+            {"id": "p1", "title": "Distributed Caching", "venue": "TechBlog", "date": "2024", "link": "https://example.com/cache"},
+            {"id": "p2", "title": "Event Pipelines", "venue": "EngJournal", "date": "2023", "link": "https://example.com/events"},
+        ]
+        custom_links = create_empty_custom_section("Links")
+        custom_links["layout"] = "Horizontal"
+        custom_links["items"] = [
+            {"id": "l1", "heading": "LinkedIn", "subheading": "", "date": "", "description": "[Profile](https://linkedin.com/in/johndoe)"},
+            {"id": "l2", "heading": "GitHub", "subheading": "", "date": "", "description": "[Profile](https://github.com/johndoe)"},
+            {"id": "l3", "heading": "CodeChef", "subheading": "", "date": "", "description": "3 star max rating"},
+        ]
+        sample["custom_sections"] = [custom_links]
+
+        normalized = normalize_resume(sample)
+        self.assertEqual(normalized["settings"]["page_view"], "Side-by-side")
+        self.assertEqual(normalized["settings"]["section_layouts"]["Certifications"], "Horizontal")
+        self.assertEqual(normalized["custom_sections"][0]["layout"], "Horizontal")
+
+        invalid_doc = normalize_resume({
+            "settings": {"page_view": "InvalidView", "section_layouts": {"Certifications": "Diagonal", "Summary": "Horizontal"}},
+            "custom_sections": [{"id": "c_bad", "title": "Other", "layout": "Diagonal", "items": []}],
+        })
+        self.assertEqual(invalid_doc["settings"]["page_view"], "Stacked")
+        self.assertNotIn("Certifications", invalid_doc["settings"]["section_layouts"])
+        self.assertNotIn("Summary", invalid_doc["settings"]["section_layouts"])
+        self.assertEqual(invalid_doc["custom_sections"][0]["layout"], "Vertical")
+
+        html_out = render_resume_html(normalized)
+        self.assertIn("items-grid-horizontal", html_out)
+        self.assertIn("items-grid-horizontal cols-3", html_out)
+        self.assertIn("Azure Fundamentals", html_out)
+
+        bundle = render_interactive_resume_bundle(normalized)
+        self.assertEqual(bundle["page_view"], "Side-by-side")
+        self.assertIn(".pages-horizontal-row", bundle["css"])
+        self.assertIn(".page-slot-frame", bundle["css"])
+        self.assertIn("Side-by-side", _CANVAS_JS)
+
+        for use_ttf in (True, False):
+            ctx = patch("resume_exporters._find_ttf_font_pair", return_value=None) if not use_ttf else None
+            if ctx is not None:
+                ctx.__enter__()
+            try:
+                for tpl in ("Modern", "Creative", "Simple ATS"):
+                    doc = clone_resume(normalized)
+                    doc["settings"]["template"] = tpl
+                    pdf_bytes = render_resume_pdf(doc)
+                    self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+                    if tpl == "Modern" and use_ttf:
+                        pdf_doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+                        try:
+                            uris = {lnk.get("uri", "") for pg in pdf_doc for lnk in (pg.get_links() or [])}
+                        finally:
+                            pdf_doc.close()
+                        self.assertIn("https://example.com/az900", uris)
+                        self.assertIn("https://linkedin.com/in/johndoe", uris)
+            finally:
+                if ctx is not None:
+                    ctx.__exit__(None, None, None)
+
+    def test_editor_horizontal_layout_and_page_view_controls(self) -> None:
+        at = AppTest.from_file(APP_PATH, default_timeout=20).run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["resume"]["settings"]["page_view"], "Stacked")
+
+        # Toggle Side-by-side multi-page preview in Layout popover
+        at.segmented_control(key="v0_setting_page_view").set_value("Side-by-side").run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["resume"]["settings"]["page_view"], "Side-by-side")
+
+        # Add a custom section & flip its items layout to Horizontal inside its drawer
+        at.button(key="add_custom_sec_btn").click().run()
+        self.assertFalse(at.exception)
+        cs_id = at.session_state["resume"]["custom_sections"][0]["id"]
+        at.segmented_control(key=f"v0_cs_layout_{cs_id}").set_value("Horizontal").run()
+        at.button(key="drawer_save_close").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["resume"]["custom_sections"][0]["layout"], "Horizontal")
+
+        # Bulk horizontal / vertical buttons in Layout popover
+        at.button(key="v0_bulk_compact_horiz").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["resume"]["settings"]["section_layouts"].get("Certifications"), "Horizontal")
+        self.assertEqual(at.session_state["resume"]["settings"]["section_layouts"].get("Skills"), "Horizontal")
+
+        # Per-section toggle in Layout expander & Certifications drawer segmented control
+        at.button(key="v0_flow_Certifications").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["resume"]["settings"]["section_layouts"].get("Certifications"), "Vertical")
+
+        at.button(key="quick_sec_Certifications").click().run()
+        self.assertFalse(at.exception)
+        at.segmented_control(key="v0_sec_flow_Certifications").set_value("Horizontal").run()
+        at.button(key="drawer_save_close").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["resume"]["settings"]["section_layouts"].get("Certifications"), "Horizontal")
+
+        at.button(key="v0_bulk_all_vert").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["resume"]["settings"]["section_layouts"].get("Certifications"), "Vertical")
+        self.assertEqual(at.session_state["resume"]["custom_sections"][0]["layout"], "Vertical")
+
+    def test_optional_dates_hidden_when_empty_or_disabled(self) -> None:
+        from docx import Document
+
+        doc = normalize_resume(
+            {
+                "basics": {"full_name": "Mayank Raj", "headline": "AI Engineer"},
+                "experience": [
+                    {
+                        "id": "e_cur",
+                        "role": "Senior Associate",
+                        "company": "EY GDS",
+                        "location": "",
+                        "start_date": "",
+                        "end_date": "",
+                        "current": True,
+                        "bullets": ["Built agents."],
+                    },
+                    {
+                        "id": "e_empty",
+                        "role": "Data Scientist",
+                        "company": "UST",
+                        "location": "",
+                        "start_date": "",
+                        "end_date": "",
+                        "current": False,
+                        "bullets": ["Built pipelines."],
+                    },
+                ],
+                "projects": [
+                    {"id": "p1", "name": "Agentic Search", "stack": "Python", "date": "", "bullets": ["Built RAG."]}
+                ],
+                "education": [
+                    {"id": "ed1", "degree": "B.Tech", "school": "NIT", "location": "", "start_date": "", "end_date": ""}
+                ],
+                "certifications": [
+                    {"id": "c1", "name": "Azure AI", "issuer": "Microsoft", "date": ""}
+                ],
+                "custom_sections": [
+                    {
+                        "id": "cs1",
+                        "title": "Links",
+                        "placement": "Main",
+                        "layout": "Vertical",
+                        "items": [{"id": "l1", "heading": "GitHub", "subheading": "", "date": "", "description": "Profile"}],
+                    }
+                ],
+            }
+        )
+        self.assertTrue(doc["settings"]["show_dates"])
+
+        # Empty optional date/location placeholders stay hidden until hover/focus in live canvas
+        bundle = render_interactive_resume_bundle(doc)
+        self.assertIn("entry-date is-empty", bundle["html"])
+        self.assertIn("inline-date-range-prefix is-empty", bundle["html"])
+        self.assertIn("entry-loc is-empty", bundle["html"])
+        self.assertIn(".entry-date.is-empty", bundle["css"])
+        self.assertIn(".entry:hover .entry-date.is-empty", bundle["css"])
+
+        # Static HTML & Markdown exports omit empty date brackets cleanly
+        static_html = render_resume_html(doc)
+        self.assertNotIn("Start", static_html)
+        self.assertNotIn("Location", static_html)
+        md_empty = render_resume_markdown(doc)
+        self.assertNotIn("()", md_empty)
+
+        # When populated dates exist and show_dates=False, hide dates across all formats
+        dated = normalize_resume(
+            {
+                "basics": {"full_name": "Mayank Raj"},
+                "experience": [
+                    {
+                        "id": "e1",
+                        "role": "Engineer",
+                        "company": "Acme",
+                        "start_date": "01/2021",
+                        "end_date": "12/2024",
+                        "bullets": ["Shipped APIs."],
+                    }
+                ],
+                "projects": [{"id": "p1", "name": "Search", "stack": "Go", "date": "2024", "bullets": ["Fast index."]}],
+                "education": [{"id": "ed1", "degree": "B.S.", "school": "State U", "start_date": "2016", "end_date": "2020"}],
+                "volunteering": [{"id": "v1", "role": "Mentor", "organization": "OSS", "start_date": "2022", "end_date": "2023", "description": "Mentored."}],
+                "publications": [{"id": "pub1", "title": "Paper", "venue": "Conf", "date": "2023", "link": ""}],
+                "certifications": [{"id": "c1", "name": "Cert", "issuer": "Issuer", "date": "2024"}],
+                "custom_sections": [{"id": "cs1", "title": "Talks", "items": [{"id": "i1", "heading": "Talk", "subheading": "", "date": "2024", "description": "Gave talk"}]}],
+                "settings": {"show_dates": False},
+            }
+        )
+        self.assertFalse(dated["settings"]["show_dates"])
+
+        no_date_bundle = render_interactive_resume_bundle(dated)
+        no_date_html = render_resume_html(dated)
+        no_date_md = render_resume_markdown(dated)
+        for token in ("01/2021", "12/2024", "2024", "2016", "2020", "2022", "2023"):
+            self.assertNotIn(token, no_date_bundle["html"])
+            self.assertNotIn(token, no_date_html)
+            self.assertNotIn(token, no_date_md)
+
+        docx_bytes = render_resume_docx(dated)
+        docx_text = "\n".join(p.text for p in Document(BytesIO(docx_bytes)).paragraphs)
+        for token in ("01/2021", "12/2024", "2024", "2016", "2020", "2022", "2023"):
+            self.assertNotIn(token, docx_text)
+
+        pdf_bytes = render_resume_pdf(dated)
+        pdf_doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+        try:
+            pdf_text = "\n".join(pg.get_text("text") for pg in pdf_doc)
+        finally:
+            pdf_doc.close()
+        for token in ("01/2021", "12/2024", "2024", "2016", "2020", "2022", "2023"):
+            self.assertNotIn(token, pdf_text)
+
+    def test_editor_show_dates_toggle_and_optional_labels(self) -> None:
+        at = AppTest.from_file(APP_PATH, default_timeout=20).run()
+        self.assertFalse(at.exception)
+        self.assertTrue(at.session_state["resume"]["settings"]["show_dates"])
+
+        # Toggle Show dates off in the Layout popover
+        at.toggle(key="v0_setting_show_dates").set_value(False).run()
+        self.assertFalse(at.exception)
+        self.assertFalse(at.session_state["resume"]["settings"]["show_dates"])
+
+        # Open Experience drawer and verify optional date labels are present
+        at.button(key="quick_sec_Experience").click().run()
+        self.assertFalse(at.exception)
+        labels = [ti.label for ti in at.text_input]
+        self.assertIn("Start date (optional)", labels)
+        self.assertIn("End date (optional)", labels)
 
 
 if __name__ == "__main__":

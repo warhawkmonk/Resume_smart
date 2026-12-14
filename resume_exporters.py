@@ -475,7 +475,11 @@ def _entry_date_html(
     start: Any,
     end: Any,
     current: bool = False,
+    *,
+    show_dates: bool = True,
 ) -> str:
+    if not show_dates:
+        return ""
     s = str(start or "").strip()
     e = str(end or "").strip()
     if not interactive:
@@ -484,7 +488,7 @@ def _entry_date_html(
 
     if not s and not e and not current:
         return (
-            f'<div class="entry-date">'
+            f'<div class="entry-date is-empty">'
             f'<span class="inline-date"{_inline_attrs(True, kind, field="start_date", item_id=item_id, singleline=True, placeholder="Start")}>{_esc(s)}</span>'
             f' – '
             f'<span class="inline-date"{_inline_attrs(True, kind, field="end_date", item_id=item_id, singleline=True, placeholder="End")}>{_esc(e)}</span>'
@@ -495,14 +499,43 @@ def _entry_date_html(
         if current
         else f'<span class="inline-date"{_inline_attrs(True, kind, field="end_date", item_id=item_id, singleline=True, placeholder="End")}>{_esc(e)}</span>'
     )
-    return (
-        f'<div class="entry-date">'
+    start_span = (
         f'<span class="inline-date"{_inline_attrs(True, kind, field="start_date", item_id=item_id, singleline=True, placeholder="Start")}>{_esc(s)}</span>'
-        f" – {end_span}</div>"
     )
+    if not s and current:
+        prefix_html = f'<span class="inline-date-range-prefix is-empty">{start_span} – </span>'
+    else:
+        prefix_html = f"{start_span} – "
+    return f'<div class="entry-date">{prefix_html}{end_span}</div>'
 
 
-def _render_custom_section_html(sec: dict[str, Any], *, interactive: bool = False) -> str:
+def _section_layout_mode(resume: dict[str, Any], section: str) -> str:
+    layouts = resume.get("settings", {}).get("section_layouts", {})
+    if isinstance(layouts, dict) and layouts.get(section) == "Horizontal":
+        return "Horizontal"
+    return "Vertical"
+
+
+def _wrap_items_container(
+    items_html: str,
+    *,
+    horizontal: bool,
+    cols_3: bool = False,
+    base_cls: str = "",
+) -> str:
+    if not horizontal:
+        return f'<div class="{base_cls}">{items_html}</div>' if base_cls else items_html
+    cls_parts = [p for p in (base_cls, "items-grid-horizontal", "cols-3" if cols_3 else "") if p]
+    return f'<div class="{" ".join(cls_parts)}">{items_html}</div>'
+
+
+def _render_custom_section_html(
+    sec: dict[str, Any],
+    *,
+    interactive: bool = False,
+    is_single_col: bool = False,
+    show_dates: bool = True,
+) -> str:
     sec_id = str(sec.get("id", "")).strip()
     title = str(sec.get("title", "")).strip() or "Custom section"
     items = [
@@ -511,6 +544,7 @@ def _render_custom_section_html(sec: dict[str, Any], *, interactive: bool = Fals
     ]
     if not items:
         return ""
+    is_horiz = sec.get("layout") == "Horizontal"
     blocks: list[str] = []
     for it in items:
         iid = str(it.get("id", "")).strip()
@@ -523,23 +557,31 @@ def _render_custom_section_html(sec: dict[str, Any], *, interactive: bool = Fals
         date_attrs = _inline_attrs(interactive, "custom", field="date", item_id=combo_id, singleline=True, placeholder="Date")
         sub_attrs = _inline_attrs(interactive, "custom", field="subheading", item_id=combo_id, singleline=True, placeholder="Subheading")
         desc_attrs = _inline_attrs(interactive, "custom", field="description", item_id=combo_id, singleline=False, placeholder="Description")
+        show_date = show_dates and (bool(dt) or interactive)
+        date_cls = "entry-date is-empty" if (interactive and not dt) else "entry-date"
+        show_sub = bool((heading and sub) or (interactive and sub))
         blocks.append(
             f"""
-            <div class="entry">
+            <div class="entry" data-item-id="{_esc(iid)}">
                 <div class="entry-top">
                     <div class="entry-role"{role_attrs}>{_esc(heading or ("" if interactive else sub))}</div>
-                    {f'<div class="entry-date"{date_attrs}>{_esc(dt)}</div>' if (dt or interactive) else ''}
+                    {f'<div class="{date_cls}"{date_attrs}>{_esc(dt)}</div>' if show_date else ''}
                 </div>
-                {f'<div class="entry-sub"><span class="entry-org"{sub_attrs}>{_esc(sub)}</span></div>' if ((heading and sub) or interactive) else ''}
+                {f'<div class="entry-sub"><span class="entry-org"{sub_attrs}>{_esc(sub)}</span></div>' if show_sub else ''}
                 {f'<p class="summary-text" style="margin-top:3px"{desc_attrs}>{_esc(desc) if interactive else _render_rich_text_html(desc)}</p>' if (desc or interactive) else ''}
             </div>
             """
         )
+    body_html = _wrap_items_container(
+        "".join(blocks),
+        horizontal=is_horiz,
+        cols_3=(is_single_col and len(items) >= 3),
+    )
     return f"""
     <section class="resume-section"{_sec_attrs(interactive, "Custom", sec_id)}>
         {_edit_pill(interactive, "Custom", "Edit", sec_id)}
         <h2 class="section-title">{_esc(title)}</h2>
-        {"".join(blocks)}
+        {body_html}
     </section>
     """
 
@@ -551,6 +593,8 @@ def _render_section_html(
     skill_style: str,
     dark_surface: bool = False,
     interactive: bool = False,
+    is_single_col: bool = False,
+    show_dates: bool = True,
 ) -> str:
     basics = resume.get("basics", {})
     summary = str(basics.get("summary", "")).strip()
@@ -578,7 +622,7 @@ def _render_section_html(
             company = str(exp.get("company", "")).strip()
             loc = str(exp.get("location", "")).strip()
             dates_html = _entry_date_html(
-                interactive, "exp", eid, exp.get("start_date", ""), exp.get("end_date", ""), bool(exp.get("current"))
+                interactive, "exp", eid, exp.get("start_date", ""), exp.get("end_date", ""), bool(exp.get("current")), show_dates=show_dates
             )
             bullets = _clean_bullets(exp.get("bullets", []))
             bullets_html = (
@@ -593,6 +637,7 @@ def _render_section_html(
             )
             display_role = role if interactive else (role or company)
             show_company = bool(company) if interactive else bool(role and company)
+            loc_cls = "entry-loc is-empty" if (interactive and not loc) else "entry-loc"
             items.append(
                 f"""
                 <div class="entry timeline-entry" data-item-id="{_esc(eid)}">
@@ -602,7 +647,7 @@ def _render_section_html(
                     </div>
                     <div class="entry-sub">
                         {f'<span class="entry-org"{_inline_attrs(interactive, "exp", field="company", item_id=eid, singleline=True, placeholder="Company")}>{_esc(company)}</span>' if (show_company or interactive) else ''}
-                        {f'<span class="entry-loc"{_inline_attrs(interactive, "exp", field="location", item_id=eid, singleline=True, placeholder="Location")}>{_esc(loc)}</span>' if (loc or interactive) else ''}
+                        {f'<span class="{loc_cls}"{_inline_attrs(interactive, "exp", field="location", item_id=eid, singleline=True, placeholder="Location")}>{_esc(loc)}</span>' if (loc or interactive) else ''}
                     </div>
                     {bullets_html}
                 </div>
@@ -657,23 +702,30 @@ def _render_section_html(
             else:
                 sub_html = ""
 
+            show_proj_date = show_dates and (bool(dt) or interactive)
+            proj_date_cls = "entry-date is-empty" if (interactive and not dt) else "entry-date"
             items.append(
                 f"""
                 <div class="entry" data-item-id="{_esc(pid)}">
                     <div class="entry-top">
                         <div class="entry-role"{_inline_attrs(interactive, "proj", field="name", item_id=pid, singleline=True, placeholder="Project name")}>{_esc(name)}</div>
-                        {f'<div class="entry-date"{_inline_attrs(interactive, "proj", field="date", item_id=pid, singleline=True, placeholder="Year")}>{_esc(dt)}</div>' if (dt or interactive) else ''}
+                        {f'<div class="{proj_date_cls}"{_inline_attrs(interactive, "proj", field="date", item_id=pid, singleline=True, placeholder="Year")}>{_esc(dt)}</div>' if show_proj_date else ''}
                     </div>
                     {sub_html}
                     {bullets_html}
                 </div>
                 """
             )
+        proj_body = _wrap_items_container(
+            "".join(items),
+            horizontal=(_section_layout_mode(resume, "Projects") == "Horizontal"),
+            cols_3=False,
+        )
         return f"""
         <section class="resume-section"{_sec_attrs(interactive, "Projects")}>
             {_edit_pill(interactive, "Projects", "Edit")}
             <h2 class="section-title">Personal projects</h2>
-            {"".join(items)}
+            {proj_body}
         </section>
         """
 
@@ -690,16 +742,17 @@ def _render_section_html(
             degree = str(ed.get("degree", "")).strip()
             school = str(ed.get("school", "")).strip()
             loc = str(ed.get("location", "")).strip()
-            dates_html = _entry_date_html(interactive, "edu", edid, ed.get("start_date", ""), ed.get("end_date", ""), False)
+            dates_html = _entry_date_html(interactive, "edu", edid, ed.get("start_date", ""), ed.get("end_date", ""), False, show_dates=show_dates)
             gpa = str(ed.get("gpa", "")).strip()
             highlights = str(ed.get("highlights", "")).strip()
             sub_parts = [p for p in (school, loc) if p]
             extra = [p for p in (f"GPA: {gpa}" if gpa else "", highlights) if p]
             if interactive:
+                edu_loc_cls = "entry-loc is-empty" if not loc else "entry-loc"
                 sub_html = (
                     f'<div class="entry-sub">'
                     f'<span class="entry-org"{_inline_attrs(True, "edu", field="school", item_id=edid, singleline=True, placeholder="School / University")}>{_esc(school)}</span>'
-                    f'<span class="entry-loc"{_inline_attrs(True, "edu", field="location", item_id=edid, singleline=True, placeholder="Location")}>{_esc(loc)}</span>'
+                    f'<span class="{edu_loc_cls}"{_inline_attrs(True, "edu", field="location", item_id=edid, singleline=True, placeholder="Location")}>{_esc(loc)}</span>'
                     f"</div>"
                 )
                 extra_html = (
@@ -726,11 +779,16 @@ def _render_section_html(
                 </div>
                 """
             )
+        edu_body = _wrap_items_container(
+            "".join(items),
+            horizontal=(_section_layout_mode(resume, "Education") == "Horizontal"),
+            cols_3=False,
+        )
         return f"""
         <section class="resume-section"{_sec_attrs(interactive, "Education")}>
             {_edit_pill(interactive, "Education", "Edit")}
             <h2 class="section-title">Education</h2>
-            {"".join(items)}
+            {edu_body}
         </section>
         """
 
@@ -746,7 +804,7 @@ def _render_section_html(
             vid = str(vol.get("id", "")).strip()
             role = str(vol.get("role", "")).strip()
             org = str(vol.get("organization", "")).strip()
-            dates_html = _entry_date_html(interactive, "vol", vid, vol.get("start_date", ""), vol.get("end_date", ""), False)
+            dates_html = _entry_date_html(interactive, "vol", vid, vol.get("start_date", ""), vol.get("end_date", ""), False, show_dates=show_dates)
             desc = str(vol.get("description", "")).strip()
             items.append(
                 f"""
@@ -760,11 +818,16 @@ def _render_section_html(
                 </div>
                 """
             )
+        vol_body = _wrap_items_container(
+            "".join(items),
+            horizontal=(_section_layout_mode(resume, "Volunteering") == "Horizontal"),
+            cols_3=False,
+        )
         return f"""
         <section class="resume-section"{_sec_attrs(interactive, "Volunteering")}>
             {_edit_pill(interactive, "Volunteering", "Edit")}
             <h2 class="section-title">Volunteering</h2>
-            {"".join(items)}
+            {vol_body}
         </section>
         """
 
@@ -793,22 +856,29 @@ def _render_section_html(
                 sub_html = f'<div class="entry-sub"><span class="entry-org">{joined}</span></div>'
             else:
                 sub_html = ""
+            show_pub_date = show_dates and (bool(dt) or interactive)
+            pub_date_cls = "entry-date is-empty" if (interactive and not dt) else "entry-date"
             items.append(
                 f"""
                 <div class="entry" data-item-id="{_esc(pbid)}">
                     <div class="entry-top">
                         <div class="entry-role"{_inline_attrs(interactive, "pub", field="title", item_id=pbid, singleline=True, placeholder="Title")}>{_esc(title)}</div>
-                        {f'<div class="entry-date"{_inline_attrs(interactive, "pub", field="date", item_id=pbid, singleline=True, placeholder="Year")}>{_esc(dt)}</div>' if (dt or interactive) else ''}
+                        {f'<div class="{pub_date_cls}"{_inline_attrs(interactive, "pub", field="date", item_id=pbid, singleline=True, placeholder="Year")}>{_esc(dt)}</div>' if show_pub_date else ''}
                     </div>
                     {sub_html}
                 </div>
                 """
             )
+        pub_body = _wrap_items_container(
+            "".join(items),
+            horizontal=(_section_layout_mode(resume, "Publications") == "Horizontal"),
+            cols_3=False,
+        )
         return f"""
         <section class="resume-section"{_sec_attrs(interactive, "Publications")}>
             {_edit_pill(interactive, "Publications", "Edit")}
             <h2 class="section-title">Publications</h2>
-            {"".join(items)}
+            {pub_body}
         </section>
         """
 
@@ -871,11 +941,20 @@ def _render_section_html(
                     </div>
                     """
                 )
+        skills_horiz = _section_layout_mode(resume, "Skills") == "Horizontal"
+        skills_cls = " ".join(
+            p for p in (
+                "skills-wrap",
+                "dark-surface" if dark_surface else "",
+                "items-grid-horizontal" if skills_horiz else "",
+                "cols-3" if (skills_horiz and is_single_col and len(entries) >= 3) else "",
+            ) if p
+        )
         return f"""
         <section class="resume-section"{_sec_attrs(interactive, "Skills")}>
             {_edit_pill(interactive, "Skills", "Edit")}
             <h2 class="section-title">Skills</h2>
-            <div class="skills-wrap {'dark-surface' if dark_surface else ''}">{"".join(rows)}</div>
+            <div class="{skills_cls}">{"".join(rows)}</div>
         </section>
         """
 
@@ -899,11 +978,19 @@ def _render_section_html(
                 </div>
                 """
             )
+        ach_horiz = _section_layout_mode(resume, "Achievements") == "Horizontal"
+        ach_cls = " ".join(
+            p for p in (
+                "ach-list",
+                "items-grid-horizontal" if ach_horiz else "",
+                "cols-3" if (ach_horiz and is_single_col and len(entries) >= 3) else "",
+            ) if p
+        )
         return f"""
         <section class="resume-section"{_sec_attrs(interactive, "Achievements")}>
             {_edit_pill(interactive, "Achievements", "Edit")}
             <h2 class="section-title">Achievements</h2>
-            <div class="ach-list">{"".join(items)}</div>
+            <div class="{ach_cls}">{"".join(items)}</div>
         </section>
         """
 
@@ -930,11 +1017,19 @@ def _render_section_html(
                 </div>
                 """
             )
+        lang_horiz = _section_layout_mode(resume, "Languages") == "Horizontal"
+        lang_cls = " ".join(
+            p for p in (
+                "lang-list",
+                "items-grid-horizontal" if lang_horiz else "",
+                "cols-3" if (lang_horiz and is_single_col and len(entries) >= 3) else "",
+            ) if p
+        )
         return f"""
         <section class="resume-section"{_sec_attrs(interactive, "Languages")}>
             {_edit_pill(interactive, "Languages", "Edit")}
             <h2 class="section-title">Languages</h2>
-            <div class="lang-list">{"".join(items)}</div>
+            <div class="{lang_cls}">{"".join(items)}</div>
         </section>
         """
 
@@ -947,7 +1042,7 @@ def _render_section_html(
             cid = str(cert.get("id", "")).strip()
             cname = str(cert.get("name", "")).strip()
             issuer = str(cert.get("issuer", "")).strip()
-            cdate = str(cert.get("date", "")).strip()
+            cdate = str(cert.get("date", "")).strip() if show_dates else ""
             sub = " · ".join(p for p in (issuer, cdate) if p)
             items.append(
                 f"""
@@ -957,11 +1052,18 @@ def _render_section_html(
                 </div>
                 """
             )
+        certs_horiz = _section_layout_mode(resume, "Certifications") == "Horizontal"
+        certs_body = _wrap_items_container(
+            "".join(items),
+            horizontal=certs_horiz,
+            cols_3=(is_single_col and len(entries) >= 3),
+            base_cls="cert-list" if certs_horiz else "",
+        )
         return f"""
         <section class="resume-section"{_sec_attrs(interactive, "Certifications")}>
             {_edit_pill(interactive, "Certifications", "Edit")}
             <h2 class="section-title">Certificates</h2>
-            {"".join(items)}
+            {certs_body}
         </section>
         """
 
@@ -1023,6 +1125,7 @@ def _build_resume_document(
     layout_mode = "Single-column" if template == "Simple ATS" else str(settings.get("layout_mode", "Two-column"))
     skill_style = str(settings.get("skill_style", "Pills"))
     show_photo = bool(settings.get("show_photo", True))
+    show_dates = bool(settings.get("show_dates", True))
     hidden = set(settings.get("hidden_sections", []))
     raw_order = [s for s in (settings.get("section_order") or DEFAULT_SECTION_ORDER) if s not in hidden]
     section_order = _ordered_for_template(raw_order, template)
@@ -1056,8 +1159,17 @@ def _build_resume_document(
     if interactive and not contacts_html:
         contacts_html = '<div class="contact-item contact-placeholder">Click to add email, phone, location &amp; links</div>'
 
-    main_custom_html = "".join(_render_custom_section_html(cs, interactive=interactive) for cs in custom_sections if cs.get("placement") != "Side")
-    side_custom_html = "".join(_render_custom_section_html(cs, interactive=interactive) for cs in custom_sections if cs.get("placement") == "Side")
+    is_single_col = layout_mode == "Single-column"
+    main_custom_html = "".join(
+        _render_custom_section_html(cs, interactive=interactive, is_single_col=is_single_col, show_dates=show_dates)
+        for cs in custom_sections
+        if cs.get("placement") != "Side"
+    )
+    side_custom_html = "".join(
+        _render_custom_section_html(cs, interactive=interactive, is_single_col=is_single_col, show_dates=show_dates)
+        for cs in custom_sections
+        if cs.get("placement") == "Side"
+    )
 
     name_attrs = _inline_attrs(interactive, "basics", field="full_name", singleline=True, placeholder="Your Name")
     hl_attrs = _inline_attrs(interactive, "basics", field="headline", singleline=True, placeholder="Target job title / headline")
@@ -1069,7 +1181,9 @@ def _build_resume_document(
 
     if layout_mode == "Single-column":
         all_html = "".join(
-            _render_section_html(s, resume, skill_style=skill_style, interactive=interactive)
+            _render_section_html(
+                s, resume, skill_style=skill_style, interactive=interactive, is_single_col=True, show_dates=show_dates
+            )
             for s in section_order
         ) + main_custom_html + side_custom_html
 
@@ -1096,12 +1210,12 @@ def _build_resume_document(
         """
     elif template == "Creative":
         sidebar_sections = "".join(
-            _render_section_html(s, resume, skill_style=skill_style, dark_surface=True, interactive=interactive)
+            _render_section_html(s, resume, skill_style=skill_style, dark_surface=True, interactive=interactive, show_dates=show_dates)
             for s in section_order
             if s in SIDE_COLUMN_SECTIONS
         ) + side_custom_html
         main_sections = "".join(
-            _render_section_html(s, resume, skill_style=skill_style, interactive=interactive)
+            _render_section_html(s, resume, skill_style=skill_style, interactive=interactive, show_dates=show_dates)
             for s in section_order
             if s in MAIN_COLUMN_SECTIONS
         ) + main_custom_html
@@ -1124,12 +1238,12 @@ def _build_resume_document(
         """
     elif template in ("Executive", "Minimalist", "Hybrid"):
         main_sections = "".join(
-            _render_section_html(s, resume, skill_style=skill_style, interactive=interactive)
+            _render_section_html(s, resume, skill_style=skill_style, interactive=interactive, show_dates=show_dates)
             for s in section_order
             if s in MAIN_COLUMN_SECTIONS
         ) + main_custom_html
         side_sections = "".join(
-            _render_section_html(s, resume, skill_style=skill_style, interactive=interactive)
+            _render_section_html(s, resume, skill_style=skill_style, interactive=interactive, show_dates=show_dates)
             for s in section_order
             if s in SIDE_COLUMN_SECTIONS
         ) + side_custom_html
@@ -1154,29 +1268,31 @@ def _build_resume_document(
     else:
         # Modern, Tech, Functional -> Dark banner header + 2-column body
         main_sections = "".join(
-            _render_section_html(s, resume, skill_style=skill_style, interactive=interactive)
+            _render_section_html(s, resume, skill_style=skill_style, interactive=interactive, show_dates=show_dates)
             for s in section_order
             if s in MAIN_COLUMN_SECTIONS
         ) + main_custom_html
         side_sections = "".join(
-            _render_section_html(s, resume, skill_style=skill_style, interactive=interactive)
+            _render_section_html(s, resume, skill_style=skill_style, interactive=interactive, show_dates=show_dates)
             for s in section_order
             if s in SIDE_COLUMN_SECTIONS
         ) + side_custom_html
 
         if template == "Functional":
             top_focus = "".join(
-                _render_section_html(s, resume, skill_style=skill_style, interactive=interactive)
+                _render_section_html(
+                    s, resume, skill_style=skill_style, interactive=interactive, is_single_col=True, show_dates=show_dates
+                )
                 for s in section_order
                 if s in ("Summary", "Skills", "Achievements")
             )
             rest_main = "".join(
-                _render_section_html(s, resume, skill_style=skill_style, interactive=interactive)
+                _render_section_html(s, resume, skill_style=skill_style, interactive=interactive, show_dates=show_dates)
                 for s in section_order
                 if s in ("Experience", "Projects", "Education", "Volunteering", "Publications")
             ) + main_custom_html
             rest_side = "".join(
-                _render_section_html(s, resume, skill_style=skill_style, interactive=interactive)
+                _render_section_html(s, resume, skill_style=skill_style, interactive=interactive, show_dates=show_dates)
                 for s in section_order
                 if s in ("Languages", "Certifications", "Interests")
             ) + side_custom_html
@@ -1306,6 +1422,21 @@ def _build_resume_document(
         }
         .inline-date { display: inline-block; min-width: 18px; }
         .inline-present { cursor: pointer; }
+        .entry-date.is-empty,
+        .inline-date-range-prefix.is-empty,
+        .entry-loc.is-empty {
+            display: none;
+        }
+        .entry:hover .entry-date.is-empty,
+        .entry:focus-within .entry-date.is-empty,
+        .entry:hover .entry-loc.is-empty,
+        .entry:focus-within .entry-loc.is-empty {
+            display: inline-block;
+        }
+        .entry:hover .inline-date-range-prefix.is-empty,
+        .entry:focus-within .inline-date-range-prefix.is-empty {
+            display: inline;
+        }
         .contact-placeholder { opacity: 0.72; font-style: italic; }
         .resume-sheet.is-multipaged {
             background: transparent;
@@ -1388,6 +1519,47 @@ def _build_resume_document(
             letter-spacing: 0.03em;
             white-space: nowrap;
             box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+        }
+        .pages-horizontal-row {
+            display: flex;
+            flex-direction: row;
+            align-items: flex-start;
+            justify-content: center;
+            gap: 18px;
+            width: 100%;
+            overflow-x: auto;
+            padding: 4px 4px 10px 4px;
+        }
+        .pages-horizontal-row.is-overflowing {
+            justify-content: flex-start;
+        }
+        .page-slot {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            flex: 0 0 auto;
+        }
+        .page-slot-badge {
+            margin-bottom: 8px;
+            background: #09090b;
+            color: #facc15;
+            border: 1px solid rgba(250, 204, 21, 0.45);
+            border-radius: 999px;
+            padding: 2px 11px;
+            font-size: 10.5px;
+            font-weight: 600;
+            letter-spacing: 0.03em;
+            white-space: nowrap;
+        }
+        .page-slot-frame {
+            position: relative;
+            overflow: hidden;
+            background: #ffffff;
+            border-radius: 5px;
+            box-shadow: 0 10px 28px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(250, 204, 21, 0.22);
+        }
+        .page-slot-scaler {
+            transform-origin: top left;
         }
         """
 
@@ -1712,6 +1884,24 @@ def _build_resume_document(
     .cert-item {{ margin-bottom: 6px; }}
     .cert-name {{ font-size: {round(10.8 * font_scale, 1)}px; font-weight: 600; color: #0f172a; }}
     .cert-sub {{ font-size: {round(10.0 * font_scale, 1)}px; color: var(--muted); }}
+    .items-grid-horizontal {{
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 9px 14px;
+        align-items: start;
+    }}
+    .items-grid-horizontal.cols-3 {{
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }}
+    .items-grid-horizontal > .entry,
+    .items-grid-horizontal > .cert-item,
+    .items-grid-horizontal > .ach-card,
+    .items-grid-horizontal > .lang-row,
+    .items-grid-horizontal > .skill-group,
+    .items-grid-horizontal > .skill-line {{
+        margin-bottom: 0;
+        min-width: 0;
+    }}
     .interests-wrap {{ display: flex; flex-wrap: wrap; gap: 5px; }}
     .interest-tag {{
         display: inline-block;
@@ -1774,12 +1964,15 @@ def render_interactive_resume_bundle(resume: dict[str, Any]) -> dict[str, str]:
         shadow_dom=True,
     )
     sheet_html = f'<div class="page-wrapper"><article class="resume-sheet">{sheet_inner}</article></div>'
-    page_size = str(resume.get("settings", {}).get("page_size", "A4"))
+    settings = resume.get("settings", {})
+    page_size = str(settings.get("page_size", "A4"))
+    page_view = str(settings.get("page_view", "Stacked"))
     return {
         "html": sheet_html,
         "css": css,
         "font_url": google_font_url,
         "page_size": page_size,
+        "page_view": page_view if page_view in ("Stacked", "Side-by-side") else "Stacked",
     }
 
 
@@ -1852,6 +2045,7 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
     layout_mode = "Single-column" if template == "Simple ATS" else str(settings.get("layout_mode", "Two-column"))
     skill_style = str(settings.get("skill_style", "Pills"))
     show_photo = bool(settings.get("show_photo", True))
+    show_dates = bool(settings.get("show_dates", True))
     show_page_numbers = bool(settings.get("show_page_numbers", False))
     hidden = set(settings.get("hidden_sections", []))
     raw_order = [s for s in (settings.get("section_order") or DEFAULT_SECTION_ORDER) if s not in hidden]
@@ -1892,6 +2086,49 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
     contact_segments = [(d, h) for d, h in contact_segments if d]
     dark_link_rgb = (254, 240, 138) if _is_light_color(accent_rgb) else (226, 232, 240)
 
+    def _ensure_col_space(needed_mm: float, x_left: float, col_w: float, dark_bg: bool = False) -> None:
+        if pdf.get_y() + needed_mm > pdf.h - margin_mm:
+            pdf.add_page()
+            if dark_bg:
+                pdf.set_fill_color(*sidebar_bg)
+                pdf.rect(0, 0, x_left + col_w + 6, pdf.h, style="F")
+            pdf.set_y(margin_mm)
+
+    def _draw_grid_rows(
+        items: list[Any],
+        ncols: int,
+        x_left: float,
+        col_w: float,
+        dark_bg: bool,
+        row_est_fn: Any,
+        draw_item_fn: Any,
+    ) -> None:
+        gap = 4.2
+        cell_w = (col_w - gap * (ncols - 1)) / ncols
+        max_page_h = max(24.0, pdf.h - 2 * margin_mm - 2.0)
+        for i in range(0, len(items), ncols):
+            chunk = items[i : i + ncols]
+            est_h = min(max_page_h, max(row_est_fn(it, cell_w) for it in chunk))
+            _ensure_col_space(est_h, x_left, col_w, dark_bg)
+            start_page = pdf.page
+            row_y = pdf.get_y()
+            max_page = start_page
+            max_y = row_y
+            for col_idx, it in enumerate(chunk):
+                cell_x = x_left + col_idx * (cell_w + gap)
+                pdf.page = start_page
+                pdf.set_xy(cell_x, row_y)
+                draw_item_fn(it, cell_x, cell_w)
+                end_page = pdf.page
+                end_y = pdf.get_y()
+                if end_page > max_page:
+                    max_page = end_page
+                    max_y = end_y
+                elif end_page == max_page and end_y > max_y:
+                    max_y = end_y
+            pdf.page = max_page
+            pdf.set_y(max_y + 1.8)
+
     def draw_custom_section(sec: dict[str, Any], x_left: float, col_w: float, dark_bg: bool = False) -> None:
         items = [
             it for it in sec.get("items", [])
@@ -1904,6 +2141,7 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
         muted_color = (203, 213, 225) if dark_bg else (71, 85, 105)
         rule_color = (148, 163, 184) if dark_bg else (226, 232, 240)
 
+        _ensure_col_space(15.0, x_left, col_w, dark_bg)
         pdf.set_x(x_left)
         pdf.set_font(font_name, "B", round(9.5 * font_scale, 1))
         pdf.set_text_color(*heading_color)
@@ -1912,31 +2150,31 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
         pdf.line(x_left, pdf.get_y(), x_left + col_w, pdf.get_y())
         pdf.ln(2.2)
 
-        for it in items:
+        def draw_custom_item(it: dict[str, Any], cx: float, cw: float) -> None:
             heading = txt(it.get("heading"))
             sub = txt(it.get("subheading"))
-            dt = txt(it.get("date"))
+            dt = txt(it.get("date")) if show_dates else ""
             raw_desc = str(it.get("description") or "").strip()
             if heading or dt:
-                pdf.set_x(x_left)
+                pdf.set_x(cx)
                 pdf.set_font(font_name, "B", round(9.2 * font_scale, 1))
                 pdf.set_text_color(*ink_color)
                 line_title = f"{heading} ({dt})" if heading and dt else (heading or dt)
-                pdf.multi_cell(col_w, 4.2, line_title)
+                pdf.multi_cell(cw, 4.2, line_title)
             if sub:
-                pdf.set_x(x_left)
+                pdf.set_x(cx)
                 pdf.set_font(font_name, "", round(8.5 * font_scale, 1))
                 pdf.set_text_color(*muted_color)
-                pdf.multi_cell(col_w, 4.0, sub)
+                pdf.multi_cell(cw, 4.0, sub)
             if raw_desc:
                 pdf.set_font(font_name, "", round(8.6 * font_scale, 1))
                 desc_segs = _rich_pdf_segments(raw_desc, txt)
                 if any(h for _, h in desc_segs):
                     _pdf_draw_linked_segments(
                         pdf,
-                        x_left,
+                        cx,
                         pdf.get_y(),
-                        col_w,
+                        cw,
                         4.1,
                         desc_segs,
                         sep="",
@@ -1944,10 +2182,27 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
                         link_rgb=dark_link_rgb if dark_bg else accent_ink_rgb,
                     )
                 else:
-                    pdf.set_x(x_left)
+                    pdf.set_x(cx)
                     pdf.set_text_color(*ink_color)
-                    pdf.multi_cell(col_w, 4.1, txt(raw_desc))
-            pdf.ln(1.8)
+                    pdf.multi_cell(cw, 4.1, txt(raw_desc))
+
+        if sec.get("layout") == "Horizontal":
+            ncols = 3 if (layout_mode == "Single-column" and len(items) >= 3) else 2
+            _draw_grid_rows(
+                items,
+                ncols,
+                x_left,
+                col_w,
+                dark_bg,
+                lambda it, _cw: 14.0 + (6.0 if str(it.get("description") or "").strip() else 0.0),
+                draw_custom_item,
+            )
+            pdf.ln(0.6)
+        else:
+            for it in items:
+                _ensure_col_space(12.0, x_left, col_w, dark_bg)
+                draw_custom_item(it, x_left, col_w)
+                pdf.ln(1.8)
 
     def draw_section_in_col(section: str, x_left: float, col_w: float, *, dark_bg: bool = False) -> None:
         heading_color = (255, 255, 255) if dark_bg else accent_ink_rgb
@@ -1957,12 +2212,7 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
         col_link_rgb = dark_link_rgb if dark_bg else accent_ink_rgb
 
         def ensure_space(needed_mm: float = 16.0) -> None:
-            if pdf.get_y() + needed_mm > pdf.h - margin_mm:
-                pdf.add_page()
-                if dark_bg:
-                    pdf.set_fill_color(*sidebar_bg)
-                    pdf.rect(0, 0, x_left + col_w + 6, pdf.h, style="F")
-                pdf.set_y(margin_mm)
+            _ensure_col_space(needed_mm, x_left, col_w, dark_bg)
 
         def draw_rich_or_plain(raw_val: str, x: float, w: float, lh: float, text_color: tuple[int, int, int]) -> None:
             segs = _rich_pdf_segments(raw_val, txt)
@@ -1994,6 +2244,8 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
             pdf.line(x_left, pdf.get_y(), x_left + col_w, pdf.get_y())
             pdf.ln(2.2)
 
+        is_horiz = _section_layout_mode(resume, section) == "Horizontal"
+
         if section == "Summary":
             raw_summary = str(basics.get("summary") or "").strip()
             if not raw_summary:
@@ -2016,7 +2268,7 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
                 role = txt(exp.get("role"))
                 company = txt(exp.get("company"))
                 loc = txt(exp.get("location"))
-                dates = txt(_format_date_range(exp.get("start_date", ""), exp.get("end_date", ""), bool(exp.get("current"))))
+                dates = txt(_format_date_range(exp.get("start_date", ""), exp.get("end_date", ""), bool(exp.get("current")))) if show_dates else ""
                 y_start = pdf.get_y()
                 date_w = 34 if dates else 0
                 pdf.set_xy(x_left, y_start)
@@ -2051,10 +2303,10 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
             if not entries:
                 return
             heading("Personal projects")
-            for proj in entries:
-                ensure_space(13)
+
+            def draw_proj_item(proj: dict[str, Any], cx: float, cw: float, *, check_bullets: bool = True) -> None:
                 name = txt(proj.get("name"))
-                dt = txt(proj.get("date"))
+                dt = txt(proj.get("date")) if show_dates else ""
                 raw_stack = str(proj.get("stack", "")).strip()
                 raw_link = str(proj.get("link", "")).strip()
                 meta_segments: list[tuple[str, str]] = []
@@ -2063,14 +2315,14 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
                 if raw_link:
                     meta_segments.append((txt(_display_link_text(raw_link)), _link_href("project", raw_link)))
                 y_start = pdf.get_y()
-                date_w = 24 if dt else 0
-                pdf.set_xy(x_left, y_start)
+                date_w = min(24.0, cw * 0.34) if dt else 0
+                pdf.set_xy(cx, y_start)
                 pdf.set_font(font_name, "B", round(9.6 * font_scale, 1))
                 pdf.set_text_color(*ink_color)
-                pdf.multi_cell(col_w - date_w, 4.3, name)
+                pdf.multi_cell(cw - date_w, 4.3, name)
                 y_after = pdf.get_y()
                 if dt:
-                    pdf.set_xy(x_left + col_w - date_w, y_start)
+                    pdf.set_xy(cx + cw - date_w, y_start)
                     pdf.set_font(font_name, "", round(8.2 * font_scale, 1))
                     pdf.set_text_color(*muted_color)
                     pdf.cell(date_w, 4.3, dt, align="R")
@@ -2079,9 +2331,9 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
                     pdf.set_font(font_name, "", round(8.5 * font_scale, 1))
                     _pdf_draw_linked_segments(
                         pdf,
-                        x_left,
+                        cx,
                         pdf.get_y(),
-                        col_w,
+                        cw,
                         4.0,
                         meta_segments,
                         sep=" · " if unicode_ok else " | ",
@@ -2092,12 +2344,28 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
                 pdf.set_font(font_name, "", round(8.8 * font_scale, 1))
                 pdf.set_text_color(*ink_color)
                 for b in _clean_bullets(proj.get("bullets", [])):
-                    ensure_space(8)
-                    pdf.set_x(x_left + 1.5)
+                    if check_bullets:
+                        ensure_space(8)
+                    pdf.set_x(cx + 1.5)
                     pdf.set_text_color(*ink_color)
                     pdf.cell(3.5, 4.2, bullet_glyph)
-                    draw_rich_or_plain(b, x_left + 5.0, col_w - 5.0, 4.2, ink_color)
-                pdf.ln(1.8)
+                    draw_rich_or_plain(b, cx + 5.0, cw - 5.0, 4.2, ink_color)
+
+            if is_horiz:
+                _draw_grid_rows(
+                    entries,
+                    2,
+                    x_left,
+                    col_w,
+                    dark_bg,
+                    lambda p, _cw: 16.0 + 4.5 * len(_clean_bullets(p.get("bullets", []))),
+                    lambda p, cx, cw: draw_proj_item(p, cx, cw, check_bullets=False),
+                )
+            else:
+                for proj in entries:
+                    ensure_space(13)
+                    draw_proj_item(proj, x_left, col_w, check_bullets=True)
+                    pdf.ln(1.8)
 
         elif section == "Education":
             entries = [
@@ -2107,78 +2375,100 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
             if not entries:
                 return
             heading("Education")
-            for ed in entries:
-                ensure_space(12)
+
+            def draw_edu_item(ed: dict[str, Any], cx: float, cw: float) -> None:
                 degree = txt(ed.get("degree"))
                 school = txt(ed.get("school"))
                 loc = txt(ed.get("location"))
-                dates = txt(_format_date_range(ed.get("start_date", ""), ed.get("end_date", "")))
+                dates = txt(_format_date_range(ed.get("start_date", ""), ed.get("end_date", ""))) if show_dates else ""
                 y_start = pdf.get_y()
-                date_w = 28 if dates else 0
-                pdf.set_xy(x_left, y_start)
+                date_w = min(28.0, cw * 0.36) if dates else 0
+                pdf.set_xy(cx, y_start)
                 pdf.set_font(font_name, "B", round(9.6 * font_scale, 1))
                 pdf.set_text_color(*ink_color)
-                pdf.multi_cell(col_w - date_w, 4.3, degree or school)
+                pdf.multi_cell(cw - date_w, 4.3, degree or school)
                 y_after = pdf.get_y()
                 if dates:
-                    pdf.set_xy(x_left + col_w - date_w, y_start)
+                    pdf.set_xy(cx + cw - date_w, y_start)
                     pdf.set_font(font_name, "", round(8.2 * font_scale, 1))
                     pdf.set_text_color(*muted_color)
                     pdf.cell(date_w, 4.3, dates, align="R")
                     pdf.set_y(max(y_after, y_start + 4.3))
                 if degree and (school or loc):
-                    pdf.set_x(x_left)
+                    pdf.set_x(cx)
                     pdf.set_font(font_name, "", round(8.7 * font_scale, 1))
                     pdf.set_text_color(*muted_color)
-                    pdf.multi_cell(col_w, 4.0, ", ".join(p for p in (school, loc) if p))
+                    pdf.multi_cell(cw, 4.0, ", ".join(p for p in (school, loc) if p))
                 gpa = txt(ed.get("gpa"))
                 hi = txt(ed.get("highlights"))
                 extra = txt((" · " if unicode_ok else " | ").join(p for p in (f"GPA: {gpa}" if gpa else "", hi) if p))
                 if extra:
-                    pdf.set_x(x_left)
+                    pdf.set_x(cx)
                     pdf.set_font(font_name, "", round(8.4 * font_scale, 1))
                     pdf.set_text_color(*muted_color)
-                    pdf.multi_cell(col_w, 4.0, extra)
-                pdf.ln(1.8)
+                    pdf.multi_cell(cw, 4.0, extra)
+
+            if is_horiz:
+                _draw_grid_rows(entries, 2, x_left, col_w, dark_bg, lambda _ed, _cw: 18.0, draw_edu_item)
+            else:
+                for ed in entries:
+                    ensure_space(12)
+                    draw_edu_item(ed, x_left, col_w)
+                    pdf.ln(1.8)
 
         elif section == "Volunteering":
             entries = [v for v in resume.get("volunteering", []) if str(v.get("role", "")).strip() or str(v.get("organization", "")).strip()]
             if not entries:
                 return
             heading("Volunteering")
-            for vol in entries:
-                ensure_space(12)
+
+            def draw_vol_item(vol: dict[str, Any], cx: float, cw: float) -> None:
                 role = txt(vol.get("role"))
                 org = txt(vol.get("organization"))
-                dates = txt(_format_date_range(vol.get("start_date", ""), vol.get("end_date", "")))
+                dates = txt(_format_date_range(vol.get("start_date", ""), vol.get("end_date", ""))) if show_dates else ""
                 raw_desc = str(vol.get("description") or "").strip()
-                pdf.set_x(x_left)
+                pdf.set_x(cx)
                 pdf.set_font(font_name, "B", round(9.3 * font_scale, 1))
                 pdf.set_text_color(*ink_color)
-                pdf.multi_cell(col_w, 4.2, f"{role or org}" + (f" ({dates})" if dates else ""))
+                pdf.multi_cell(cw, 4.2, f"{role or org}" + (f" ({dates})" if dates else ""))
                 if role and org:
-                    pdf.set_x(x_left)
+                    pdf.set_x(cx)
                     pdf.set_font(font_name, "", round(8.6 * font_scale, 1))
                     pdf.set_text_color(*muted_color)
-                    pdf.multi_cell(col_w, 4.0, org)
+                    pdf.multi_cell(cw, 4.0, org)
                 if raw_desc:
                     pdf.set_font(font_name, "", round(8.6 * font_scale, 1))
-                    draw_rich_or_plain(raw_desc, x_left, col_w, 4.0, ink_color)
-                pdf.ln(1.6)
+                    draw_rich_or_plain(raw_desc, cx, cw, 4.0, ink_color)
+
+            if is_horiz:
+                _draw_grid_rows(
+                    entries,
+                    2,
+                    x_left,
+                    col_w,
+                    dark_bg,
+                    lambda v, _cw: 16.0 + (6.0 if str(v.get("description") or "").strip() else 0.0),
+                    draw_vol_item,
+                )
+            else:
+                for vol in entries:
+                    ensure_space(12)
+                    draw_vol_item(vol, x_left, col_w)
+                    pdf.ln(1.6)
 
         elif section == "Publications":
             entries = [p for p in resume.get("publications", []) if str(p.get("title", "")).strip()]
             if not entries:
                 return
             heading("Publications")
-            for pub in entries:
-                ensure_space(10)
-                pdf.set_x(x_left)
+
+            def draw_pub_item(pub: dict[str, Any], cx: float, cw: float) -> None:
+                pdf.set_x(cx)
                 pdf.set_font(font_name, "B", round(9.2 * font_scale, 1))
                 pdf.set_text_color(*ink_color)
-                pdf.multi_cell(col_w, 4.2, txt(pub.get("title")))
+                pdf.multi_cell(cw, 4.2, txt(pub.get("title")))
                 raw_venue = str(pub.get("venue", "")).strip()
-                raw_date = str(pub.get("date", "")).strip()
+                raw_date = str(pub.get("date", "")).strip() if show_dates else ""
                 raw_link = str(pub.get("link", "")).strip()
                 sub_segments: list[tuple[str, str]] = []
                 if raw_venue:
@@ -2191,16 +2481,23 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
                     pdf.set_font(font_name, "", round(8.4 * font_scale, 1))
                     _pdf_draw_linked_segments(
                         pdf,
-                        x_left,
+                        cx,
                         pdf.get_y(),
-                        col_w,
+                        cw,
                         4.0,
                         sub_segments,
                         sep=" · " if unicode_ok else " | ",
                         text_rgb=muted_color,
                         link_rgb=accent_ink_rgb,
                     )
-                pdf.ln(1.4)
+
+            if is_horiz:
+                _draw_grid_rows(entries, 2, x_left, col_w, dark_bg, lambda _p, _cw: 14.0, draw_pub_item)
+            else:
+                for pub in entries:
+                    ensure_space(10)
+                    draw_pub_item(pub, x_left, col_w)
+                    pdf.ln(1.4)
 
         elif section == "Skills":
             entries = [
@@ -2210,21 +2507,22 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
             if not entries:
                 return
             heading("Skills")
-            for sk in entries:
+
+            def draw_skill_item(sk: dict[str, Any], cx_left: float, cw: float) -> None:
                 cat = txt(sk.get("category"))
                 items_str = txt(sk.get("items"))
                 lvl = max(1, min(5, int(sk.get("level", 4)))) if str(sk.get("level", "")).isdigit() else 4
                 if cat:
-                    pdf.set_x(x_left)
+                    pdf.set_x(cx_left)
                     pdf.set_font(font_name, "B", round(8.6 * font_scale, 1))
                     pdf.set_text_color(*ink_color)
-                    pdf.multi_cell(col_w, 4.0, cat)
+                    pdf.multi_cell(cw, 4.0, cat)
                 if skill_style == "Bars":
                     y_bar = pdf.get_y() + 0.5
                     pdf.set_fill_color(*(255, 255, 255) if dark_bg else (226, 232, 240))
-                    pdf.rect(x_left, y_bar, col_w, 1.8, style="F")
+                    pdf.rect(cx_left, y_bar, cw, 1.8, style="F")
                     pdf.set_fill_color(*(255, 255, 255) if dark_bg else accent_rgb)
-                    pdf.rect(x_left, y_bar, col_w * (lvl / 5.0), 1.8, style="F")
+                    pdf.rect(cx_left, y_bar, cw * (lvl / 5.0), 1.8, style="F")
                     pdf.set_y(y_bar + 2.8)
                 elif skill_style == "Dots":
                     y_d = pdf.get_y() + 1.2
@@ -2232,33 +2530,49 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
                         pdf.set_draw_color(*(255, 255, 255) if dark_bg else accent_rgb)
                         if i < lvl:
                             pdf.set_fill_color(*(255, 255, 255) if dark_bg else accent_rgb)
-                            pdf.circle(x_left + 1.5 + i * 3.6, y_d, 1.2, style="FD")
+                            pdf.circle(cx_left + 1.5 + i * 3.6, y_d, 1.2, style="FD")
                         else:
-                            pdf.circle(x_left + 1.5 + i * 3.6, y_d, 1.2, style="D")
+                            pdf.circle(cx_left + 1.5 + i * 3.6, y_d, 1.2, style="D")
                     pdf.set_y(y_d + 2.4)
 
                 if items_str:
                     if skill_style == "Pills" and not dark_bg:
-                        cx = x_left
+                        cx = cx_left
                         cy = pdf.get_y() + 0.5
                         pdf.set_font(font_name, "", round(8.0 * font_scale, 1))
                         for tok in [t.strip() for t in items_str.split(",") if t.strip()]:
                             tw = pdf.get_string_width(tok) + 4.2
-                            if cx + tw > x_left + col_w:
-                                cx = x_left
+                            if cx + tw > cx_left + cw and cx > cx_left:
+                                cx = cx_left
                                 cy += 5.4
                             pdf.set_fill_color(*accent_rgb)
                             pdf.set_text_color(*accent_on_accent_rgb)
                             pdf.set_xy(cx, cy)
-                            pdf.cell(tw, 4.4, tok, fill=True, align="C")
-                            cx += tw + 1.5
+                            pdf.cell(min(tw, cw), 4.4, tok, fill=True, align="C")
+                            cx += min(tw, cw) + 1.5
                         pdf.set_y(cy + 5.6)
                     else:
-                        pdf.set_x(x_left)
+                        pdf.set_x(cx_left)
                         pdf.set_font(font_name, "", round(8.4 * font_scale, 1))
                         pdf.set_text_color(*muted_color)
-                        pdf.multi_cell(col_w, 4.0, items_str)
-                pdf.ln(1.3)
+                        pdf.multi_cell(cw, 4.0, items_str)
+
+            if is_horiz:
+                ncols = 3 if (layout_mode == "Single-column" and len(entries) >= 3) else 2
+                _draw_grid_rows(
+                    entries,
+                    ncols,
+                    x_left,
+                    col_w,
+                    dark_bg,
+                    lambda s, cw: 12.0 + (5.5 * max(1, (len(str(s.get("items") or "")) + max(12, int(cw * 0.45)) - 1) // max(12, int(cw * 0.45))) if skill_style == "Pills" else 4.0),
+                    draw_skill_item,
+                )
+            else:
+                for sk in entries:
+                    ensure_space(12)
+                    draw_skill_item(sk, x_left, col_w)
+                    pdf.ln(1.3)
             pdf.ln(1.2)
 
         elif section == "Achievements":
@@ -2269,45 +2583,70 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
             if not entries:
                 return
             heading("Achievements")
-            for ach in entries:
-                ensure_space(10)
+
+            def draw_ach_item(ach: dict[str, Any], cx: float, cw: float) -> None:
                 raw_title = str(ach.get("title") or "").strip()
                 raw_detail = str(ach.get("detail") or "").strip()
                 if raw_title:
                     pdf.set_font(font_name, "B", round(8.8 * font_scale, 1))
-                    draw_rich_or_plain(raw_title, x_left, col_w, 4.0, ink_color)
+                    draw_rich_or_plain(raw_title, cx, cw, 4.0, ink_color)
                 if raw_detail:
                     pdf.set_font(font_name, "", round(8.2 * font_scale, 1))
-                    draw_rich_or_plain(raw_detail, x_left, col_w, 3.8, muted_color)
-                pdf.ln(1.4)
+                    draw_rich_or_plain(raw_detail, cx, cw, 3.8, muted_color)
+
+            if is_horiz:
+                ncols = 3 if (layout_mode == "Single-column" and len(entries) >= 3) else 2
+                _draw_grid_rows(entries, ncols, x_left, col_w, dark_bg, lambda _a, _cw: 14.0, draw_ach_item)
+            else:
+                for ach in entries:
+                    ensure_space(10)
+                    draw_ach_item(ach, x_left, col_w)
+                    pdf.ln(1.4)
 
         elif section == "Languages":
             entries = [l for l in resume.get("languages", []) if str(l.get("language", "")).strip()]
             if not entries:
                 return
             heading("Languages")
-            for lang in entries:
+
+            def draw_lang_item(lang: dict[str, Any], cx: float, cw: float) -> None:
                 lname = txt(lang.get("language"))
                 lvl = str(lang.get("level", "Professional Working"))
                 dots_filled = LANGUAGE_LEVELS.get(lvl, 3)
                 y_r = pdf.get_y()
-                pdf.set_xy(x_left, y_r)
+                pdf.set_xy(cx, y_r)
                 pdf.set_font(font_name, "B", round(8.8 * font_scale, 1))
                 pdf.set_text_color(*ink_color)
-                pdf.cell(col_w - 20, 4.2, lname)
-                dot_x = x_left + col_w - 18
+                if cw >= 42.0:
+                    pdf.cell(cw - 20, 4.2, lname)
+                    dot_x = cx + cw - 18
+                    dot_y = y_r + 1.3
+                    lvl_y = y_r + 4.1
+                else:
+                    pdf.multi_cell(cw, 4.0, lname)
+                    dot_x = cx + 1.5
+                    dot_y = pdf.get_y() + 1.2
+                    lvl_y = dot_y + 2.4
                 for i in range(5):
                     pdf.set_draw_color(*(255, 255, 255) if dark_bg else accent_rgb)
                     if i < dots_filled:
                         pdf.set_fill_color(*(255, 255, 255) if dark_bg else accent_rgb)
-                        pdf.circle(dot_x + i * 3.6, y_r + 1.3, 1.3, style="FD")
+                        pdf.circle(dot_x + i * 3.6, dot_y, 1.3, style="FD")
                     else:
-                        pdf.circle(dot_x + i * 3.6, y_r + 1.3, 1.3, style="D")
-                pdf.set_xy(x_left, y_r + 4.1)
+                        pdf.circle(dot_x + i * 3.6, dot_y, 1.3, style="D")
+                pdf.set_xy(cx, lvl_y)
                 pdf.set_font(font_name, "", round(7.8 * font_scale, 1))
                 pdf.set_text_color(*muted_color)
-                pdf.cell(col_w, 3.6, txt(lvl), new_x="LMARGIN", new_y="NEXT")
-                pdf.ln(1.0)
+                pdf.cell(cw, 3.6, txt(lvl), new_x="LMARGIN", new_y="NEXT")
+
+            if is_horiz:
+                ncols = 3 if (layout_mode == "Single-column" and len(entries) >= 3) else 2
+                _draw_grid_rows(entries, ncols, x_left, col_w, dark_bg, lambda _l, _cw: 12.0, draw_lang_item)
+            else:
+                for lang in entries:
+                    ensure_space(10)
+                    draw_lang_item(lang, x_left, col_w)
+                    pdf.ln(1.0)
             pdf.ln(1.2)
 
         elif section == "Certifications":
@@ -2315,16 +2654,24 @@ def render_resume_pdf(resume: dict[str, Any]) -> bytes:
             if not entries:
                 return
             heading("Certificates")
-            for cert in entries:
-                ensure_space(10)
+
+            def draw_cert_item(cert: dict[str, Any], cx: float, cw: float) -> None:
                 raw_cname = str(cert.get("name") or "").strip()
-                raw_sub = " · ".join(p for p in (str(cert.get("issuer", "")).strip(), str(cert.get("date", "")).strip()) if p)
+                raw_sub = " · ".join(p for p in (str(cert.get("issuer", "")).strip(), str(cert.get("date", "")).strip() if show_dates else "") if p)
                 pdf.set_font(font_name, "B", round(8.7 * font_scale, 1))
-                draw_rich_or_plain(raw_cname, x_left, col_w, 4.0, ink_color)
+                draw_rich_or_plain(raw_cname, cx, cw, 4.0, ink_color)
                 if raw_sub:
                     pdf.set_font(font_name, "", round(8.0 * font_scale, 1))
-                    draw_rich_or_plain(raw_sub, x_left, col_w, 3.7, muted_color)
-                pdf.ln(1.2)
+                    draw_rich_or_plain(raw_sub, cx, cw, 3.7, muted_color)
+
+            if is_horiz:
+                ncols = 3 if (layout_mode == "Single-column" and len(entries) >= 3) else 2
+                _draw_grid_rows(entries, ncols, x_left, col_w, dark_bg, lambda _c, _cw: 13.0, draw_cert_item)
+            else:
+                for cert in entries:
+                    ensure_space(10)
+                    draw_cert_item(cert, x_left, col_w)
+                    pdf.ln(1.2)
 
         elif section == "Interests":
             raw_int = txt(resume.get("interests"))
@@ -2588,6 +2935,7 @@ def render_resume_docx(resume: dict[str, Any]) -> bytes:
     font_key = str(settings.get("font_family", "Ubuntu"))
     doc_font = "Georgia" if font_key in ("Georgia", "Merriweather") else "Calibri"
     page_size = str(settings.get("page_size", "A4"))
+    show_dates = bool(settings.get("show_dates", True))
     hidden = set(settings.get("hidden_sections", []))
     raw_order = [s for s in (settings.get("section_order") or DEFAULT_SECTION_ORDER) if s not in hidden]
     section_order = _ordered_for_template(raw_order, template)
@@ -2699,7 +3047,7 @@ def render_resume_docx(resume: dict[str, Any]) -> bytes:
                     company = str(exp.get("company", "")).strip()
                     loc = str(exp.get("location", "")).strip()
                     meta = ", ".join(p for p in (company, loc) if p)
-                    dates = _format_date_range(exp.get("start_date", ""), exp.get("end_date", ""), bool(exp.get("current")))
+                    dates = _format_date_range(exp.get("start_date", ""), exp.get("end_date", ""), bool(exp.get("current"))) if show_dates else ""
                     add_entry_header(role, meta, dates)
                     add_bullets(_clean_bullets(exp.get("bullets", [])))
         elif section == "Projects":
@@ -2708,7 +3056,7 @@ def render_resume_docx(resume: dict[str, Any]) -> bytes:
                 add_section_heading("Personal projects")
                 for proj in entries:
                     meta = " · ".join(p for p in (str(proj.get("stack", "")).strip(), str(proj.get("link", "")).strip()) if p)
-                    add_entry_header(str(proj.get("name", "")).strip(), meta, str(proj.get("date", "")).strip())
+                    add_entry_header(str(proj.get("name", "")).strip(), meta, str(proj.get("date", "")).strip() if show_dates else "")
                     add_bullets(_clean_bullets(proj.get("bullets", [])))
         elif section == "Education":
             entries = [ed for ed in resume.get("education", []) if str(ed.get("degree", "")).strip() or str(ed.get("school", "")).strip()]
@@ -2719,7 +3067,7 @@ def render_resume_docx(resume: dict[str, Any]) -> bytes:
                     school = str(ed.get("school", "")).strip()
                     loc = str(ed.get("location", "")).strip()
                     meta = ", ".join(p for p in (school, loc) if p)
-                    dates = _format_date_range(ed.get("start_date", ""), ed.get("end_date", ""))
+                    dates = _format_date_range(ed.get("start_date", ""), ed.get("end_date", "")) if show_dates else ""
                     add_entry_header(degree, meta, dates)
                     gpa = str(ed.get("gpa", "")).strip()
                     hi = str(ed.get("highlights", "")).strip()
@@ -2731,7 +3079,8 @@ def render_resume_docx(resume: dict[str, Any]) -> bytes:
             if entries:
                 add_section_heading("Volunteering")
                 for vol in entries:
-                    add_entry_header(str(vol.get("role", "")).strip(), str(vol.get("organization", "")).strip(), _format_date_range(vol.get("start_date", ""), vol.get("end_date", "")))
+                    vol_dates = _format_date_range(vol.get("start_date", ""), vol.get("end_date", "")) if show_dates else ""
+                    add_entry_header(str(vol.get("role", "")).strip(), str(vol.get("organization", "")).strip(), vol_dates)
                     if str(vol.get("description", "")).strip():
                         doc.add_paragraph(str(vol.get("description", "")).strip())
         elif section == "Publications":
@@ -2740,7 +3089,7 @@ def render_resume_docx(resume: dict[str, Any]) -> bytes:
                 add_section_heading("Publications")
                 for pub in entries:
                     meta = " · ".join(p for p in (str(pub.get("venue", "")).strip(), str(pub.get("link", "")).strip()) if p)
-                    add_entry_header(str(pub.get("title", "")).strip(), meta, str(pub.get("date", "")).strip())
+                    add_entry_header(str(pub.get("title", "")).strip(), meta, str(pub.get("date", "")).strip() if show_dates else "")
         elif section == "Skills":
             entries = [s for s in resume.get("skills", []) if str(s.get("category", "")).strip() or str(s.get("items", "")).strip()]
             if entries:
@@ -2778,7 +3127,7 @@ def render_resume_docx(resume: dict[str, Any]) -> bytes:
                     add_entry_header(
                         _rich_text_plain(str(cert.get("name", "")).strip()),
                         _rich_text_plain(str(cert.get("issuer", "")).strip()),
-                        str(cert.get("date", "")).strip(),
+                        str(cert.get("date", "")).strip() if show_dates else "",
                     )
         elif section == "Interests":
             raw_int = str(resume.get("interests", "")).strip()
@@ -2791,7 +3140,11 @@ def render_resume_docx(resume: dict[str, Any]) -> bytes:
         if items:
             add_section_heading(str(cs.get("title", "Custom section")))
             for it in items:
-                add_entry_header(str(it.get("heading", "")).strip(), str(it.get("subheading", "")).strip(), str(it.get("date", "")).strip())
+                add_entry_header(
+                    str(it.get("heading", "")).strip(),
+                    str(it.get("subheading", "")).strip(),
+                    str(it.get("date", "")).strip() if show_dates else "",
+                )
                 if str(it.get("description", "")).strip():
                     doc.add_paragraph(str(it.get("description", "")).strip())
 
@@ -2803,6 +3156,7 @@ def render_resume_docx(resume: dict[str, Any]) -> bytes:
 def render_resume_markdown(resume: dict[str, Any]) -> str:
     basics = resume.get("basics", {})
     settings = resume.get("settings", {})
+    show_dates = bool(settings.get("show_dates", True))
     hidden = set(settings.get("hidden_sections", []))
     raw_order = [s for s in (settings.get("section_order") or DEFAULT_SECTION_ORDER) if s not in hidden]
     section_order = _ordered_for_template(raw_order, str(settings.get("template", "Modern")))
@@ -2830,7 +3184,7 @@ def render_resume_markdown(resume: dict[str, Any]) -> str:
                     role = str(exp.get("role", "")).strip()
                     company = str(exp.get("company", "")).strip()
                     loc = str(exp.get("location", "")).strip()
-                    dates = _format_date_range(exp.get("start_date", ""), exp.get("end_date", ""), bool(exp.get("current")))
+                    dates = _format_date_range(exp.get("start_date", ""), exp.get("end_date", ""), bool(exp.get("current"))) if show_dates else ""
                     title = f"**{role}**" if role else ""
                     meta = ", ".join(p for p in (company, loc) if p)
                     header = " — ".join(p for p in (title, meta) if p)
@@ -2845,7 +3199,14 @@ def render_resume_markdown(resume: dict[str, Any]) -> str:
             if entries:
                 lines.append("## Personal projects")
                 for proj in entries:
-                    meta = " · ".join(p for p in (str(proj.get("stack", "")).strip(), str(proj.get("link", "")).strip(), str(proj.get("date", "")).strip()) if p)
+                    meta = " · ".join(
+                        p for p in (
+                            str(proj.get("stack", "")).strip(),
+                            str(proj.get("link", "")).strip(),
+                            str(proj.get("date", "")).strip() if show_dates else "",
+                        )
+                        if p
+                    )
                     lines.append(f"**{proj['name']}**" + (f" ({meta})" if meta else ""))
                     for b in _clean_bullets(proj.get("bullets", [])):
                         lines.append(f"- {b}")
@@ -2857,7 +3218,7 @@ def render_resume_markdown(resume: dict[str, Any]) -> str:
                 for ed in entries:
                     degree = str(ed.get("degree", "")).strip()
                     school = str(ed.get("school", "")).strip()
-                    dates = _format_date_range(ed.get("start_date", ""), ed.get("end_date", ""))
+                    dates = _format_date_range(ed.get("start_date", ""), ed.get("end_date", "")) if show_dates else ""
                     header = " — ".join(p for p in (f"**{degree}**" if degree else "", school) if p)
                     if dates:
                         header = f"{header} ({dates})"
@@ -2875,7 +3236,14 @@ def render_resume_markdown(resume: dict[str, Any]) -> str:
             if entries:
                 lines.append("## Publications")
                 for pub in entries:
-                    lines.append(f"- **{pub['title']}** ({pub.get('venue', '')}, {pub.get('date', '')})")
+                    pub_meta = ", ".join(
+                        p for p in (
+                            str(pub.get("venue", "")).strip(),
+                            str(pub.get("date", "")).strip() if show_dates else "",
+                        )
+                        if p
+                    )
+                    lines.append(f"- **{pub['title']}**" + (f" ({pub_meta})" if pub_meta else ""))
                 lines.append("")
         elif section == "Skills":
             entries = [s for s in resume.get("skills", []) if str(s.get("category", "")).strip() or str(s.get("items", "")).strip()]
@@ -2906,7 +3274,14 @@ def render_resume_markdown(resume: dict[str, Any]) -> str:
             if entries:
                 lines.append("## Certificates")
                 for cert in entries:
-                    lines.append(f"- **{cert['name']}** — {cert.get('issuer', '')} ({cert.get('date', '')})")
+                    c_issuer = str(cert.get("issuer", "")).strip()
+                    c_date = str(cert.get("date", "")).strip() if show_dates else ""
+                    c_line = f"- **{cert['name']}**"
+                    if c_issuer:
+                        c_line += f" — {c_issuer}"
+                    if c_date:
+                        c_line += f" ({c_date})"
+                    lines.append(c_line)
                 lines.append("")
         elif section == "Interests":
             raw_int = str(resume.get("interests", "")).strip()

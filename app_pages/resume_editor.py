@@ -20,14 +20,18 @@ from resume_exporters import (
 from resume_models import (
     ACCENT_PRESETS,
     ACTION_VERBS,
+    COMPACT_GRID_SECTIONS,
     DEFAULT_SECTION_ORDER,
+    FLOW_ORIENTATIONS,
     FONT_FAMILIES,
     FONT_SCALES,
+    GRID_CAPABLE_SECTIONS,
     LANGUAGE_LEVELS,
     LAYOUT_MODES,
     LINE_SPACINGS,
     PAGE_MARGINS,
     PAGE_SIZES,
+    PAGE_VIEW_MODES,
     SIDEBAR_RATIOS,
     SKILL_STYLES,
     TEMPLATE_DESCRIPTIONS,
@@ -77,6 +81,61 @@ def _move_section(order: list[str], idx: int, delta: int) -> None:
     target = idx + delta
     if 0 <= target < len(order):
         order[idx], order[target] = order[target], order[idx]
+
+
+def _clear_flow_widget_keys(sec_name: str = "", custom_id: str = "") -> None:
+    ver = st.session_state.get("doc_version", 0)
+    if sec_name:
+        st.session_state.pop(f"v{ver}_sec_flow_{sec_name}", None)
+    if custom_id:
+        st.session_state.pop(f"v{ver}_cs_layout_{custom_id}", None)
+
+
+def _toggle_section_flow(settings_dict: dict[str, Any], sec_name: str) -> None:
+    layouts = settings_dict.setdefault("section_layouts", {})
+    cur = layouts.get(sec_name, "Vertical")
+    layouts[sec_name] = "Vertical" if cur == "Horizontal" else "Horizontal"
+    _clear_flow_widget_keys(sec_name=sec_name)
+
+
+def _toggle_custom_flow(sec_dict: dict[str, Any]) -> None:
+    cur = sec_dict.get("layout", "Vertical")
+    sec_dict["layout"] = "Vertical" if cur == "Horizontal" else "Horizontal"
+    _clear_flow_widget_keys(custom_id=str(sec_dict.get("id", "")))
+
+
+def _set_bulk_section_flow(
+    resume_dict: dict[str, Any],
+    sections: tuple[str, ...],
+    mode: str,
+    *,
+    include_custom: bool = False,
+) -> None:
+    layouts = resume_dict.setdefault("settings", {}).setdefault("section_layouts", {})
+    for sec in sections:
+        layouts[sec] = mode
+        _clear_flow_widget_keys(sec_name=sec)
+    if include_custom:
+        for cs in resume_dict.get("custom_sections", []):
+            cs["layout"] = mode
+            _clear_flow_widget_keys(custom_id=str(cs.get("id", "")))
+
+
+def _section_flow_control(active_settings: dict[str, Any], sec_name: str, ver: int) -> None:
+    if sec_name not in GRID_CAPABLE_SECTIONS:
+        return
+    layouts = active_settings.setdefault("section_layouts", {})
+    cur_flow = layouts.get(sec_name, "Vertical")
+    if cur_flow not in FLOW_ORIENTATIONS:
+        cur_flow = "Vertical"
+    chosen = st.segmented_control(
+        "Items layout",
+        options=FLOW_ORIENTATIONS,
+        default=cur_flow,
+        selection_mode="single",
+        key=f"v{ver}_sec_flow_{sec_name}",
+    )
+    layouts[sec_name] = chosen or cur_flow
 
 
 def _apply_accent_preset(version: int) -> None:
@@ -445,15 +504,15 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
                 r1c1, r1c2 = st.columns(2)
                 with r1c1:
                     exp["role"] = st.text_input("Job title", value=exp.get("role", ""), key=f"v{ver}_exp_role_{eid}")
-                    exp["start_date"] = st.text_input("Start date", value=exp.get("start_date", ""), placeholder="03/2023", key=f"v{ver}_exp_start_{eid}")
+                    exp["start_date"] = st.text_input("Start date (optional)", value=exp.get("start_date", ""), placeholder="03/2023", key=f"v{ver}_exp_start_{eid}")
                 with r1c2:
                     exp["company"] = st.text_input("Company", value=exp.get("company", ""), key=f"v{ver}_exp_company_{eid}")
-                    exp["location"] = st.text_input("Location", value=exp.get("location", ""), placeholder="San Francisco, CA", key=f"v{ver}_exp_loc_{eid}")
+                    exp["location"] = st.text_input("Location (optional)", value=exp.get("location", ""), placeholder="San Francisco, CA", key=f"v{ver}_exp_loc_{eid}")
 
                 r2c1, r2c2 = st.columns([2, 1], vertical_alignment="bottom")
                 with r2c1:
                     exp["end_date"] = st.text_input(
-                        "End date",
+                        "End date (optional)",
                         value="Present" if exp.get("current") else exp.get("end_date", ""),
                         disabled=bool(exp.get("current")),
                         placeholder="02/2025",
@@ -486,6 +545,7 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
 
         if not edu_list:
             st.caption("No education entries yet. Click **Add degree** above.")
+        _section_flow_control(active_settings, "Education", ver)
 
         for idx, ed in enumerate(edu_list):
             edid = ed["id"]
@@ -507,12 +567,12 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
                 e1, e2 = st.columns(2)
                 with e1:
                     ed["degree"] = st.text_input("Degree / program", value=ed.get("degree", ""), key=f"v{ver}_edu_deg_{edid}")
-                    ed["start_date"] = st.text_input("Start year", value=ed.get("start_date", ""), key=f"v{ver}_edu_start_{edid}")
+                    ed["start_date"] = st.text_input("Start year (optional)", value=ed.get("start_date", ""), key=f"v{ver}_edu_start_{edid}")
                     ed["gpa"] = st.text_input("GPA (optional)", value=ed.get("gpa", ""), key=f"v{ver}_edu_gpa_{edid}")
                 with e2:
                     ed["school"] = st.text_input("Institution", value=ed.get("school", ""), key=f"v{ver}_edu_sch_{edid}")
-                    ed["end_date"] = st.text_input("Graduation year", value=ed.get("end_date", ""), key=f"v{ver}_edu_end_{edid}")
-                    ed["location"] = st.text_input("Location", value=ed.get("location", ""), key=f"v{ver}_edu_loc_{edid}")
+                    ed["end_date"] = st.text_input("Graduation year (optional)", value=ed.get("end_date", ""), key=f"v{ver}_edu_end_{edid}")
+                    ed["location"] = st.text_input("Location (optional)", value=ed.get("location", ""), key=f"v{ver}_edu_loc_{edid}")
 
                 ed["highlights"] = st.text_input(
                     "Honors, thesis, or activities",
@@ -528,6 +588,7 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
             if st.button("Add group", icon=":material/add:", type="primary", key="add_skill_btn"):
                 skill_list.append(create_empty_skill_group())
                 st.rerun(scope="fragment")
+        _section_flow_control(active_settings, "Skills", ver)
 
         for idx, sk in enumerate(skill_list):
             sid = sk["id"]
@@ -557,6 +618,7 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
             if st.button("Add language", icon=":material/add:", type="primary", key="add_lang_btn"):
                 lang_list.append(create_empty_language())
                 st.rerun(scope="fragment")
+        _section_flow_control(active_settings, "Languages", ver)
 
         level_options = list(LANGUAGE_LEVELS.keys())
         for idx, lang in enumerate(lang_list):
@@ -581,6 +643,7 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
             if st.button("Add project", icon=":material/add:", type="primary", key="add_proj_btn"):
                 proj_list.append(create_empty_project())
                 st.rerun(scope="fragment")
+        _section_flow_control(active_settings, "Projects", ver)
 
         for idx, proj in enumerate(proj_list):
             pid = proj["id"]
@@ -597,7 +660,7 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
                     proj["link"] = st.text_input("Link", value=proj.get("link", ""), key=f"v{ver}_proj_link_{pid}")
                 with p2:
                     proj["stack"] = st.text_input("Stack", value=proj.get("stack", ""), key=f"v{ver}_proj_stack_{pid}")
-                    proj["date"] = st.text_input("Year", value=proj.get("date", ""), key=f"v{ver}_proj_date_{pid}")
+                    proj["date"] = st.text_input("Year (optional)", value=proj.get("date", ""), key=f"v{ver}_proj_date_{pid}")
                 pb_txt = st.text_area("Highlights (one per line)", value="\n".join(proj.get("bullets", [])), height=90, key=f"v{ver}_proj_bullets_{pid}")
                 proj["bullets"] = [line.strip() for line in pb_txt.splitlines() if line.strip()] or [""]
 
@@ -609,6 +672,7 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
             if st.button("Add certificate", icon=":material/add:", type="primary", key="add_cert_btn"):
                 cert_list.append(create_empty_certification())
                 st.rerun(scope="fragment")
+        _section_flow_control(active_settings, "Certifications", ver)
 
         for idx, cert in enumerate(cert_list):
             cid = cert["id"]
@@ -618,7 +682,7 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
             with c2:
                 cert["issuer"] = st.text_input("Issuer", value=cert.get("issuer", ""), key=f"v{ver}_cert_issuer_{cid}")
             with c3:
-                cert["date"] = st.text_input("Year", value=cert.get("date", ""), key=f"v{ver}_cert_date_{cid}")
+                cert["date"] = st.text_input("Year (optional)", value=cert.get("date", ""), key=f"v{ver}_cert_date_{cid}")
             with c4:
                 if st.button("", icon=":material/delete:", key=f"cert_del_{cid}", help="Delete certificate"):
                     cert_list.pop(idx)
@@ -632,6 +696,7 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
             if st.button("Add achievement", icon=":material/add:", type="primary", key="add_ach_btn"):
                 ach_list.append(create_empty_achievement())
                 st.rerun(scope="fragment")
+        _section_flow_control(active_settings, "Achievements", ver)
 
         for idx, ach in enumerate(ach_list):
             aid = ach["id"]
@@ -653,6 +718,7 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
             if st.button("Add volunteering", icon=":material/add:", type="primary", key="add_vol_btn"):
                 vol_list.append(create_empty_volunteering())
                 st.rerun(scope="fragment")
+        _section_flow_control(active_settings, "Volunteering", ver)
 
         for idx, vol in enumerate(vol_list):
             vid = vol["id"]
@@ -669,9 +735,9 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
                 with vc2:
                     vol["organization"] = st.text_input("Organization", value=vol.get("organization", ""), key=f"v{ver}_vol_org_{vid}")
                 with vc3:
-                    vol["start_date"] = st.text_input("Start", value=vol.get("start_date", ""), key=f"v{ver}_vol_start_{vid}")
+                    vol["start_date"] = st.text_input("Start (optional)", value=vol.get("start_date", ""), key=f"v{ver}_vol_start_{vid}")
                 with vc4:
-                    vol["end_date"] = st.text_input("End", value=vol.get("end_date", ""), key=f"v{ver}_vol_end_{vid}")
+                    vol["end_date"] = st.text_input("End (optional)", value=vol.get("end_date", ""), key=f"v{ver}_vol_end_{vid}")
                 vol["description"] = st.text_input("Summary", value=vol.get("description", ""), key=f"v{ver}_vol_desc_{vid}")
 
     elif section_name == "Publications":
@@ -682,6 +748,7 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
             if st.button("Add publication", icon=":material/add:", type="primary", key="add_pub_btn"):
                 pub_list.append(create_empty_publication())
                 st.rerun(scope="fragment")
+        _section_flow_control(active_settings, "Publications", ver)
 
         for idx, pub in enumerate(pub_list):
             pbid = pub["id"]
@@ -692,7 +759,7 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
                 with pb2:
                     pub["venue"] = st.text_input("Venue", value=pub.get("venue", ""), key=f"v{ver}_pub_v_{pbid}")
                 with pb3:
-                    pub["date"] = st.text_input("Year", value=pub.get("date", ""), key=f"v{ver}_pub_d_{pbid}")
+                    pub["date"] = st.text_input("Year (optional)", value=pub.get("date", ""), key=f"v{ver}_pub_d_{pbid}")
                 with pb4:
                     pub["link"] = st.text_input("Link", value=pub.get("link", ""), key=f"v{ver}_pub_l_{pbid}")
                 with pb5:
@@ -729,10 +796,15 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
         for s_idx, sec in target_list:
             csid = sec["id"]
             with st.container(border=True):
-                cs_top1, cs_top2, cs_top3 = st.columns([1.8, 1.2, 0.4], vertical_alignment="bottom")
+                cs_top1, cs_top3 = st.columns([2.4, 0.4], vertical_alignment="bottom")
                 with cs_top1:
                     sec["title"] = st.text_input("Section title", value=sec.get("title", ""), key=f"v{ver}_cs_title_{csid}")
-                with cs_top2:
+                with cs_top3:
+                    if st.button("", icon=":material/delete:", key=f"cs_del_{csid}", help="Delete custom section"):
+                        custom_list.pop(s_idx)
+                        st.rerun(scope="fragment")
+                cs_opt1, cs_opt2 = st.columns(2)
+                with cs_opt1:
                     cur_place = sec.get("placement", "Main")
                     sec["placement"] = (
                         st.segmented_control(
@@ -744,10 +816,20 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
                         )
                         or cur_place
                     )
-                with cs_top3:
-                    if st.button("", icon=":material/delete:", key=f"cs_del_{csid}", help="Delete custom section"):
-                        custom_list.pop(s_idx)
-                        st.rerun(scope="fragment")
+                with cs_opt2:
+                    cur_cs_layout = sec.get("layout", "Vertical")
+                    if cur_cs_layout not in FLOW_ORIENTATIONS:
+                        cur_cs_layout = "Vertical"
+                    sec["layout"] = (
+                        st.segmented_control(
+                            "Items layout",
+                            options=FLOW_ORIENTATIONS,
+                            default=cur_cs_layout,
+                            selection_mode="single",
+                            key=f"v{ver}_cs_layout_{csid}",
+                        )
+                        or cur_cs_layout
+                    )
 
                 items: list[dict[str, Any]] = sec.setdefault("items", [])
                 for i_idx, item in enumerate(items):
@@ -758,7 +840,7 @@ def open_section_editor(section_name: str, item_id: str = "", custom_id: str = "
                     with ic2:
                         item["subheading"] = st.text_input("Subheading", value=item.get("subheading", ""), key=f"v{ver}_csi_s_{iid}")
                     with ic3:
-                        item["date"] = st.text_input("Date", value=item.get("date", ""), key=f"v{ver}_csi_d_{iid}")
+                        item["date"] = st.text_input("Date (optional)", value=item.get("date", ""), key=f"v{ver}_csi_d_{iid}")
                     with ic4:
                         if st.button("", icon=":material/delete:", key=f"csi_del_{iid}", help="Delete item"):
                             items.pop(i_idx)
@@ -941,6 +1023,19 @@ with toolbar_slot:
                         or cur_page_sz
                     )
 
+                cur_page_view = settings.get("page_view", "Stacked")
+                settings["page_view"] = (
+                    st.segmented_control(
+                        "Page view",
+                        options=PAGE_VIEW_MODES,
+                        default=cur_page_view if cur_page_view in PAGE_VIEW_MODES else "Stacked",
+                        selection_mode="single",
+                        help="View multi-page resumes stacked vertically or side by side",
+                        key=f"v{v}_setting_page_view",
+                    )
+                    or cur_page_view
+                )
+
                 cur_skill_style = settings.get("skill_style", "Pills")
                 settings["skill_style"] = (
                     st.segmented_control(
@@ -952,6 +1047,36 @@ with toolbar_slot:
                     )
                     or cur_skill_style
                 )
+
+                st.caption("Section items (Vertical vs Horizontal grid)")
+                with st.container(horizontal=True):
+                    st.button(
+                        "Compact grid",
+                        icon=":material/grid_view:",
+                        key=f"v{v}_bulk_compact_horiz",
+                        help="Arrange Skills, Achievements, Languages, Certificates, and Custom sections in a horizontal grid",
+                        on_click=_set_bulk_section_flow,
+                        args=(resume, COMPACT_GRID_SECTIONS, "Horizontal"),
+                        kwargs={"include_custom": True},
+                    )
+                    st.button(
+                        "All grid",
+                        icon=":material/view_comfy_alt:",
+                        key=f"v{v}_bulk_all_horiz",
+                        help="Arrange all grid-capable sections horizontally",
+                        on_click=_set_bulk_section_flow,
+                        args=(resume, GRID_CAPABLE_SECTIONS, "Horizontal"),
+                        kwargs={"include_custom": True},
+                    )
+                    st.button(
+                        "All vertical",
+                        icon=":material/view_agenda:",
+                        key=f"v{v}_bulk_all_vert",
+                        help="Stack all section items vertically",
+                        on_click=_set_bulk_section_flow,
+                        args=(resume, GRID_CAPABLE_SECTIONS, "Vertical"),
+                        kwargs={"include_custom": True},
+                    )
 
                 m1, m2 = st.columns(2)
                 with m1:
@@ -990,6 +1115,12 @@ with toolbar_slot:
                         value=bool(settings.get("show_photo", True)),
                         key=f"v{v}_setting_show_photo",
                     )
+                    settings["show_dates"] = st.toggle(
+                        "Show dates",
+                        value=bool(settings.get("show_dates", True)),
+                        help="Turn off to hide entry dates across the canvas and all exports",
+                        key=f"v{v}_setting_show_dates",
+                    )
                 with tg2:
                     settings["show_page_numbers"] = st.toggle(
                         "Page numbers",
@@ -997,7 +1128,8 @@ with toolbar_slot:
                         key=f"v{v}_setting_page_numbers",
                     )
 
-                with st.expander("Show / reorder sections"):
+                section_layouts = settings.setdefault("section_layouts", {})
+                with st.expander("Show, reorder & orientation"):
                     for idx, sec_name in enumerate(section_order):
                         with st.container(horizontal=True, vertical_alignment="center"):
                             visible = st.checkbox(
@@ -1010,6 +1142,16 @@ with toolbar_slot:
                             elif not visible and sec_name not in hidden_sections:
                                 hidden_sections.append(sec_name)
                             st.space("stretch")
+                            if sec_name in GRID_CAPABLE_SECTIONS:
+                                is_horiz = section_layouts.get(sec_name) == "Horizontal"
+                                st.button(
+                                    "",
+                                    icon=":material/grid_view:" if is_horiz else ":material/view_agenda:",
+                                    key=f"v{v}_flow_{sec_name}",
+                                    help=f"{sec_name}: {'Horizontal grid' if is_horiz else 'Vertical stack'} (click to switch)",
+                                    on_click=_toggle_section_flow,
+                                    args=(settings, sec_name),
+                                )
                             st.button(
                                 "",
                                 icon=":material/arrow_upward:",
@@ -1027,6 +1169,21 @@ with toolbar_slot:
                                 help=f"Move {sec_name} down",
                                 on_click=_move_section,
                                 args=(section_order, idx, 1),
+                            )
+                    for cs in resume.get("custom_sections", []):
+                        cs_id = str(cs.get("id", ""))
+                        cs_title = str(cs.get("title") or "Custom section")
+                        is_cs_horiz = cs.get("layout") == "Horizontal"
+                        with st.container(horizontal=True, vertical_alignment="center"):
+                            st.caption(cs_title)
+                            st.space("stretch")
+                            st.button(
+                                "Horizontal" if is_cs_horiz else "Vertical",
+                                icon=":material/grid_view:" if is_cs_horiz else ":material/view_agenda:",
+                                key=f"v{v}_cs_flow_btn_{cs_id}",
+                                help=f"Switch {cs_title} between Vertical and Horizontal",
+                                on_click=_toggle_custom_flow,
+                                args=(cs,),
                             )
 
             if st.button(f"ATS check ({analysis['score']})", icon=":material/verified:", key="open_ats_btn"):

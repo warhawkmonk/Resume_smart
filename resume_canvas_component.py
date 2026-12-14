@@ -60,14 +60,39 @@ export default function (component) {
   };
 
   const updatePagePartitions = () => {
-    const sheet = mountEl.querySelector(".resume-sheet");
-    if (!sheet) return;
-    if (hostEl) {
-      hostEl.style.setProperty("--gutter-bg", detectGutterBg());
+    const existingRow = mountEl.querySelector(".pages-horizontal-row");
+    const primarySheet =
+      mountEl.querySelector('.resume-sheet[data-primary-sheet="1"]') ||
+      mountEl.querySelector(".resume-sheet");
+    if (!primarySheet) return;
+    const activeEd = parentElement.activeElement;
+    if (
+      existingRow &&
+      activeEd &&
+      activeEd.isContentEditable &&
+      mountEl.contains(activeEd) &&
+      !primarySheet.contains(activeEd)
+    ) {
+      return;
     }
 
     state.isPaginating = true;
     try {
+      if (existingRow) {
+        primarySheet.style.width = "";
+        primarySheet.style.transform = "";
+        const wrapper = document.createElement("div");
+        wrapper.className = "page-wrapper";
+        wrapper.appendChild(primarySheet);
+        mountEl.innerHTML = "";
+        mountEl.appendChild(wrapper);
+      }
+      const sheet = primarySheet;
+      sheet.dataset.primarySheet = "1";
+      if (hostEl) {
+        hostEl.style.setProperty("--gutter-bg", detectGutterBg());
+      }
+
       let shadows = sheet.querySelector("#page-shadows");
       if (!shadows) {
         shadows = document.createElement("div");
@@ -151,9 +176,10 @@ export default function (component) {
         for (const ch of sec.children) {
           if (ch.classList.contains("edit-pill") || ch.classList.contains("section-title")) continue;
           if (
-            ch.classList.contains("skills-wrap") ||
-            ch.classList.contains("ach-list") ||
-            ch.classList.contains("lang-list")
+            !ch.classList.contains("items-grid-horizontal") &&
+            (ch.classList.contains("skills-wrap") ||
+              ch.classList.contains("ach-list") ||
+              ch.classList.contains("lang-list"))
           ) {
             for (const sub of ch.children) units.push(sub);
           } else {
@@ -261,20 +287,80 @@ export default function (component) {
       sheet.classList.add("is-multipaged");
       sheet.style.minHeight = `${Math.round(pageBottom(totalPages))}px`;
 
-      let shadowsHtml = "";
-      const pH = Math.round(pageHeightPx);
-      for (let p = 1; p <= totalPages; p += 1) {
-        const pTop = Math.round(pageTop(p));
-        shadowsHtml += `<div class="page-card-shadow" style="top:${pTop}px;height:${pH}px"></div>`;
-      }
-      shadows.innerHTML = shadowsHtml;
+      const isSideBySide = data?.page_view === "Side-by-side";
+      if (isSideBySide) {
+        shadows.innerHTML = "";
+        guides.innerHTML = "";
 
-      let gapsHtml = "";
-      for (let p = 1; p < totalPages; p += 1) {
-        const gapTop = Math.round(pageBottom(p));
-        gapsHtml += `<div class="page-split-gap" style="top:${gapTop}px;height:${GAP}px"><div class="page-edge-top"></div><span class="page-split-pill">Page ${p} ends · Page ${p + 1} of ${totalPages}</span><div class="page-edge-bottom"></div></div>`;
+        const sheetW = Math.max(sheet.getBoundingClientRect().width, sheet.offsetWidth, 720);
+        const hostW = Math.max((hostEl?.clientWidth || mountEl.clientWidth || 1000) - 24, 360);
+        const gapPx = 18;
+        const fitCols = Math.min(totalPages, 3);
+        const rawScale = (hostW - gapPx * (fitCols - 1)) / (fitCols * sheetW);
+        const scale = Math.max(0.50, Math.min(1.0, rawScale));
+        const scaledW = Math.round(sheetW * scale);
+        const scaledH = Math.round(pageHeightPx * scale);
+
+        const row = document.createElement("div");
+        row.className = "pages-horizontal-row";
+        if (totalPages * scaledW + (totalPages - 1) * gapPx > hostW) {
+          row.classList.add("is-overflowing");
+        }
+
+        for (let p = 1; p <= totalPages; p += 1) {
+          const slot = document.createElement("div");
+          slot.className = "page-slot";
+
+          const badge = document.createElement("div");
+          badge.className = "page-slot-badge";
+          badge.textContent = `Page ${p} of ${totalPages}`;
+          slot.appendChild(badge);
+
+          const frame = document.createElement("div");
+          frame.className = "page-slot-frame";
+          frame.style.width = `${scaledW}px`;
+          frame.style.height = `${scaledH}px`;
+
+          const scaler = document.createElement("div");
+          scaler.className = "page-slot-scaler";
+          scaler.style.width = `${sheetW}px`;
+          scaler.style.transform = `scale(${scale})`;
+
+          if (p === 1) {
+            sheet.style.width = `${sheetW}px`;
+            sheet.style.transform = "";
+            scaler.appendChild(sheet);
+          } else {
+            const clone = sheet.cloneNode(true);
+            delete clone.dataset.primarySheet;
+            clone.style.width = `${sheetW}px`;
+            clone.style.transform = `translateY(-${Math.round(pageTop(p))}px)`;
+            scaler.appendChild(clone);
+          }
+
+          frame.appendChild(scaler);
+          slot.appendChild(frame);
+          row.appendChild(slot);
+        }
+
+        mountEl.innerHTML = "";
+        mountEl.appendChild(row);
+      } else {
+        let shadowsHtml = "";
+        const pH = Math.round(pageHeightPx);
+        for (let p = 1; p <= totalPages; p += 1) {
+          const pTop = Math.round(pageTop(p));
+          shadowsHtml += `<div class="page-card-shadow" style="top:${pTop}px;height:${pH}px"></div>`;
+        }
+        shadows.innerHTML = shadowsHtml;
+
+        let gapsHtml = "";
+        for (let p = 1; p < totalPages; p += 1) {
+          const gapTop = Math.round(pageBottom(p));
+          gapsHtml += `<div class="page-split-gap" style="top:${gapTop}px;height:${GAP}px"><div class="page-edge-top"></div><span class="page-split-pill">Page ${p} ends · Page ${p + 1} of ${totalPages}</span><div class="page-edge-bottom"></div></div>`;
+        }
+        guides.innerHTML = gapsHtml;
       }
-      guides.innerHTML = gapsHtml;
     } finally {
       requestAnimationFrame(() => {
         state.isPaginating = false;
@@ -608,13 +694,15 @@ def apply_inline_edit(resume: dict[str, Any], payload: dict[str, Any] | None) ->
 def resume_canvas(resume: dict[str, Any], *, key: str = "resume_canvas") -> Any:
     """Render the interactive direct-editable Novoresume canvas and return trigger results."""
     bundle = render_interactive_resume_bundle(resume)
-    sig = hashlib.sha256((bundle["css"] + "\n" + bundle["html"]).encode("utf-8")).hexdigest()[:20]
+    page_view = bundle.get("page_view", "Stacked")
+    sig = hashlib.sha256((page_view + "\n" + bundle["css"] + "\n" + bundle["html"]).encode("utf-8")).hexdigest()[:20]
     return _RESUME_CANVAS(
         key=key,
         data={
             "html": bundle["html"],
             "css": bundle["css"],
             "page_size": bundle.get("page_size", "A4"),
+            "page_view": page_view,
             "sig": sig,
         },
         on_inline_edit_change=lambda: None,
