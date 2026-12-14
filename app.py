@@ -2,9 +2,52 @@
 
 from __future__ import annotations
 
+import importlib
+import os
+import sys
+
 import streamlit as st
 
-from resume_models import default_cover_letter, get_presets
+_LOCAL_MODULES: tuple[str, ...] = (
+    "resume_models",
+    "resume_exporters",
+    "resume_pdf_parser",
+    "resume_canvas_component",
+)
+
+
+def _refresh_stale_modules() -> None:
+    """Reload cached local modules when files change on disk (e.g., Streamlit Cloud git pull)."""
+    dependency_reloaded = False
+    for mod_name in _LOCAL_MODULES:
+        mod = sys.modules.get(mod_name)
+        if mod is None:
+            continue
+        mod_file = getattr(mod, "__file__", None)
+        if not mod_file or not os.path.exists(mod_file):
+            continue
+        disk_mtime = os.path.getmtime(mod_file)
+        loaded_mtime = getattr(mod, "__loaded_mtime__", None)
+        if dependency_reloaded or loaded_mtime != disk_mtime:
+            mod = importlib.reload(mod)
+            setattr(mod, "__loaded_mtime__", disk_mtime)
+            dependency_reloaded = True
+
+
+def _stamp_loaded_modules() -> None:
+    """Record on-disk mtimes for imported local modules so unchanged reruns skip reloads."""
+    for mod_name in _LOCAL_MODULES:
+        mod = sys.modules.get(mod_name)
+        if mod is None:
+            continue
+        mod_file = getattr(mod, "__file__", None)
+        if mod_file and os.path.exists(mod_file) and getattr(mod, "__loaded_mtime__", None) is None:
+            setattr(mod, "__loaded_mtime__", os.path.getmtime(mod_file))
+
+
+_refresh_stale_modules()
+
+from resume_models import default_cover_letter, get_presets  # noqa: E402
 
 st.set_page_config(
     page_icon=":material/description:",
@@ -51,4 +94,7 @@ pages = [
 ]
 
 page = st.navigation(pages, position="top")
-page.run()
+try:
+    page.run()
+finally:
+    _stamp_loaded_modules()

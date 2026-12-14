@@ -932,6 +932,26 @@ class TestDirectCanvasNovoresumeApp(unittest.TestCase):
         self.assertIn("Start date (optional)", labels)
         self.assertIn("End date (optional)", labels)
 
+    def test_stale_cached_modules_reload_cleanly_on_app_start(self) -> None:
+        import sys
+        import resume_models
+
+        # Simulate a stale in-memory resume_models cached before a hot git pull
+        stale_flag = hasattr(resume_models, "__loaded_mtime__")
+        if stale_flag:
+            delattr(resume_models, "__loaded_mtime__")
+        if hasattr(resume_models, "PAGE_VIEW_MODES"):
+            delattr(resume_models, "PAGE_VIEW_MODES")
+
+        at = AppTest.from_file(APP_PATH, default_timeout=20).run()
+        self.assertFalse(at.exception)
+        self.assertTrue(hasattr(sys.modules["resume_models"], "PAGE_VIEW_MODES"))
+        self.assertIsNotNone(getattr(sys.modules["resume_models"], "__loaded_mtime__", None))
+
+        # Subsequent rerun keeps working cleanly without reload errors
+        at.toggle(key="v0_setting_show_dates").set_value(False).run()
+        self.assertFalse(at.exception)
+
 
 if __name__ == "__main__":
     unittest.main()
